@@ -1334,7 +1334,7 @@ function IntelProvider({ children }) {
     }
   }
 
-  async function updateProfile(updates) {
+  async function updateProfile(updates, { accountsOnly = false } = {}) {
     if (!user) {
       throw new Error('You must be logged in to update your profile.')
     }
@@ -1351,25 +1351,22 @@ function IntelProvider({ children }) {
     const previousAccountIds = new Set(gameAccountIds(normalizeGameAccounts(profile?.game_accounts)).map((id) => id.toLowerCase()))
     const addedAccountIds = gameAccountIds(normalizedGameAccounts).filter((id) => !previousAccountIds.has(id.toLowerCase()))
 
-    if (!canUseAvatarIcon(nextAvatarIcon, role, Number(profile?.login_streak_count ?? 0)) && nextAvatarIcon !== currentAvatarIcon) {
-      throw new Error(`That avatar is locked: ${getAvatarIconLockLabel(nextAvatarIcon)}.`)
-    }
-
     const profileUpdates = {
-      display_name: updates.displayName?.trim() ?? '',
-      bio: updates.bio?.trim() ?? '',
-      avatar_icon: nextAvatarIcon,
-      ...(typeof updates.clanTag === 'string' ? { clan_tag: updates.clanTag.trim() } : {}),
       activision_ids: gameAccountIds(normalizedGameAccounts),
       game_accounts: normalizedGameAccounts,
     }
 
-    if (hasProfileOptionalColumn('avatar_image_url')) {
-      profileUpdates.avatar_image_url = nextAvatarImageUrl || null
-    }
+    if (!accountsOnly) {
+      if (!canUseAvatarIcon(nextAvatarIcon, role, Number(profile?.login_streak_count ?? 0)) && nextAvatarIcon !== currentAvatarIcon) {
+        throw new Error(`That avatar is locked: ${getAvatarIconLockLabel(nextAvatarIcon)}.`)
+      }
 
-    if (hasProfileOptionalColumn('banner_image_url')) {
-      profileUpdates.banner_image_url = nextBannerImageUrl || null
+      profileUpdates.display_name = updates.displayName?.trim() ?? ''
+      profileUpdates.bio = nextBio
+      profileUpdates.avatar_icon = nextAvatarIcon
+      if (typeof updates.clanTag === 'string') profileUpdates.clan_tag = updates.clanTag.trim()
+      if (hasProfileOptionalColumn('avatar_image_url')) profileUpdates.avatar_image_url = nextAvatarImageUrl || null
+      if (hasProfileOptionalColumn('banner_image_url')) profileUpdates.banner_image_url = nextBannerImageUrl || null
     }
 
     let { data, error: updateError } = await supabase
@@ -1400,6 +1397,12 @@ function IntelProvider({ children }) {
 
     const normalizedProfile = normalizeProfileRecord(data)
     applyProfileRecord(normalizedProfile)
+    if (accountsOnly) {
+      // A timer change only needs the confirmed account data, not a full app refresh.
+      await Promise.all(addedAccountIds.map((id) => awardActivityXp('profile_game_account_added', id)))
+      return
+    }
+
     await awardActivityXp('profile_saved')
 
     if (!previousBio && nextBio) {

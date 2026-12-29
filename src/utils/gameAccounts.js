@@ -1,3 +1,5 @@
+import { resolveShadowban, shadowbanStart } from './shadowban.js'
+
 export const shadowbanStatusOptions = [
   { value: 'unknown', label: 'Unknown' },
   { value: 'clear', label: 'No Shadowban' },
@@ -16,7 +18,7 @@ function normalizeStatus(status) {
  * Normalize an array of game accounts for storage.
  * Supports the extended Shadowlist fields in addition to the base fields.
  */
-export function normalizeGameAccounts(gameAccounts = []) {
+export function normalizeGameAccounts(gameAccounts = [], now = Date.now()) {
   const seenIds = new Set()
 
   return (Array.isArray(gameAccounts) ? gameAccounts : [])
@@ -48,13 +50,10 @@ export function normalizeGameAccounts(gameAccounts = []) {
       const insuredSlot2 = Boolean(account?.insuredSlot2)
       const insuredSlot3 = Boolean(account?.insuredSlot3)
       // shadowbanStartTime: unix timestamp in ms, used for the countdown timer
-      const shadowbanStartTime =
-        shadowbanStatus === 'shadowbanned' && typeof account?.shadowbanStartTime === 'number'
-          ? account.shadowbanStartTime
-          : null
+      const shadowbanStartTime = shadowbanStart(account)
       const profilePicture = typeof account?.profilePicture === 'string' ? account.profilePicture : ''
 
-      return {
+      return resolveShadowban({
         id,
         accountName,
         userLevel,
@@ -66,13 +65,13 @@ export function normalizeGameAccounts(gameAccounts = []) {
         shadowbanDate,
         shadowbanStartTime,
         profilePicture,
-      }
+      }, now)
     })
     .filter(Boolean)
 }
 
-export function profileGameAccounts(profile) {
-  const structuredAccounts = normalizeGameAccounts(profile?.game_accounts)
+export function profileGameAccounts(profile, now = Date.now()) {
+  const structuredAccounts = normalizeGameAccounts(profile?.game_accounts, now)
 
   if (structuredAccounts.length) {
     return structuredAccounts

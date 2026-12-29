@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { normalizeGameAccounts, profileGameAccounts } from '../src/utils/gameAccounts.js'
+import { formatCountdown, remainingTime, resolveShadowban, startShadowban } from '../src/utils/shadowban.js'
+
+const start = Date.parse('2026-03-27T23:15:12.345+01:00')
+const expiry = Date.parse('2026-04-02T00:15:12.345+02:00')
+const account = { id: 'Echo#100', userLevel: 42, shadowbanStatus: 'clear' }
+
+test('a single click starts a five-day timer that survives saving and reloading', () => {
+  const banned = startShadowban(account, start)
+  assert.equal(formatCountdown(remainingTime(banned, start)), '5D 00:00:00')
+  const saved = JSON.stringify(normalizeGameAccounts([banned], start + 500))
+  const [reloaded] = profileGameAccounts({ game_accounts: JSON.parse(saved) }, start + 1000)
+  assert.equal(reloaded.shadowbanStartTime, start)
+  assert.equal(reloaded.shadowbanStatus, 'shadowbanned')
+  assert.equal(formatCountdown(remainingTime(reloaded, start + 1000)), '4D 23:59:59')
+})
+
+test('release occurs exactly after 120 hours even across a daylight saving change', () => {
+  const banned = startShadowban(account, start)
+  assert.equal(resolveShadowban(banned, expiry - 1).shadowbanStatus, 'shadowbanned')
+  assert.equal(formatCountdown(remainingTime(banned, expiry - 1)), '0D 00:00:01')
+  const released = resolveShadowban(banned, expiry)
+  assert.deepEqual(released, { ...account, shadowbanStartTime: null, shadowbanDate: '' })
+  const [reopened] = profileGameAccounts({ game_accounts: [banned] }, expiry + 86400000)
+  assert.equal(reopened.shadowbanStatus, 'clear')
+  assert.equal(reopened.shadowbanStartTime, null)
+})
+
+test('another account and a subsequent ban each keep their own start time', () => {
+  const first = startShadowban(account, start)
+  const second = startShadowban({ id: 'Delta#200' }, start + 60000)
+  const [free, active] = normalizeGameAccounts([first, second], expiry)
+  assert.equal(free.shadowbanStatus, 'clear')
+  assert.equal(remainingTime(active, expiry), 60000)
+  const restarted = startShadowban(free, expiry + 5000)
+  assert.equal(restarted.shadowbanStartTime, expiry + 5000)
+  assert.equal(remainingTime(restarted, expiry + 5000), 120 * 3600000)
+})
+
+test('legacy dates expire at midnight UTC and missing or invalid dates never imply availability', () => {
+  const legacy = { ...account, shadowbanStatus: 'shadowbanned', shadowbanDate: '2026-03-01' }
+  const end = Date.parse('2026-03-06T00:00:00Z')
+  assert.equal(remainingTime(legacy, end - 1), 1)
+  assert.equal(resolveShadowban(legacy, end).shadowbanStatus, 'clear')
+  for (const shadowbanDate of ['', '2026-02-31']) {
+    const [item] = normalizeGameAccounts([{ ...legacy, shadowbanDate }], end)
+    assert.equal(item.shadowbanStatus, 'shadowbanned')
+    assert.equal(remainingTime(item, end), null)
+  }
+  assert.equal(normalizeGameAccounts(['Legacy#100'], end)[0].shadowbanStatus, 'unknown')
+})

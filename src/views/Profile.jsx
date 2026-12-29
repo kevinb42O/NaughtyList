@@ -17,6 +17,8 @@ import { useIntel } from '../context/useIntel.js'
 import { supabase } from '../lib/supabase.js'
 import { profileLevel, profileXpTotal } from '../utils/gamification.js'
 import { gameAccountStatusMeta, profileGameAccounts, shadowbanStatusOptions } from '../utils/gameAccounts.js'
+import { resolveShadowban, startShadowban } from '../utils/shadowban.js'
+import { useShadowbanClock } from '../utils/useShadowbanClock.js'
 import { imageAcceptValue, uploadProfileImage, validateImageFile } from '../utils/media.js'
 import { avatarStreakRequirement, formatDaysUntilReward, nextStreakReward, profileLoginStreak } from '../utils/streaks.js'
 import { formatDonationAmount } from '../utils/supporters.js'
@@ -51,6 +53,7 @@ function Profile() {
   const [bannerImagePreviewUrl, setBannerImagePreviewUrl] = useState('')
   const [bannerUploadProgress, setBannerUploadProgress] = useState(0)
   const [gameAccounts, setGameAccounts] = useState(() => profileGameAccounts(profile))
+  const accountTime = useShadowbanClock(gameAccounts)
   const [newId, setNewId] = useState('')
 
   const [saving, setSaving] = useState(false)
@@ -149,34 +152,17 @@ function Profile() {
       ...gameAccounts,
       {
         id: trimmed,
-        shadowbanStatus: 'unknown',
+        shadowbanStatus: 'clear',
         shadowbanDate: '',
       },
     ])
     setNewId('')
   }
 
-  function updateGameAccount(index, field, value) {
-    setGameAccounts((currentAccounts) =>
-      currentAccounts.map((account, accountIndex) => {
-        if (accountIndex !== index) {
-          return account
-        }
-
-        if (field === 'shadowbanStatus') {
-          return {
-            ...account,
-            shadowbanStatus: value,
-            shadowbanDate: value === 'shadowbanned' ? account.shadowbanDate : '',
-          }
-        }
-
-        return {
-          ...account,
-          [field]: value,
-        }
-      }),
-    )
+  function updateGameAccount(index, changes) {
+    setGameAccounts((accounts) => accounts.map((account, i) =>
+      i === index ? { ...account, ...changes } : account,
+    ))
   }
 
   function removeGameAccount(index) {
@@ -663,7 +649,8 @@ function Profile() {
 
             <div className="space-y-3">
               {gameAccounts.length ? (
-                gameAccounts.map((account, index) => {
+                gameAccounts.map((draft, index) => {
+                  const account = resolveShadowban(draft, accountTime)
                   const statusMeta = gameAccountStatusMeta(account)
 
                   return (
@@ -671,7 +658,7 @@ function Profile() {
                       <div className="flex items-start gap-2">
                         <input
                           value={account.id}
-                          onChange={(event) => updateGameAccount(index, 'id', event.target.value)}
+                          onChange={(event) => updateGameAccount(index, { id: event.target.value })}
                           className="field flex-1 font-mono"
                           placeholder="Activision ID"
                           maxLength="64"
@@ -686,38 +673,23 @@ function Profile() {
                         </button>
                       </div>
 
-                      <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-center">
-                        <select
-                          value={account.shadowbanStatus}
-                          onChange={(event) => updateGameAccount(index, 'shadowbanStatus', event.target.value)}
-                          className="field"
-                          aria-label={`Shadowban status for ${account.id || 'account'}`}
-                        >
-                          {shadowbanStatusOptions.map((option) => (
-                            <option key={option.value} value={option.value}>
-                              {option.label}
-                            </option>
-                          ))}
-                        </select>
-
-                        <input
-                          type="date"
-                          value={account.shadowbanDate}
-                          onChange={(event) => updateGameAccount(index, 'shadowbanDate', event.target.value)}
-                          disabled={account.shadowbanStatus !== 'shadowbanned'}
-                          className="field disabled:opacity-50"
-                          aria-label={`Shadowban date for ${account.id || 'account'}`}
-                        />
-
-                        <button
-                          type="button"
-                          onClick={() => updateGameAccount(index, 'shadowbanDate', new Date().toISOString().slice(0, 10))}
-                          disabled={account.shadowbanStatus !== 'shadowbanned'}
-                          className="inline-flex min-h-12 items-center justify-center rounded-full border border-white/10 bg-white/5 px-4 text-[0.68rem] font-black uppercase tracking-[0.18em] text-gray-300 transition hover:border-white/10 hover:text-gray-100 disabled:opacity-40"
-                        >
-                          Today
-                        </button>
-                      </div>
+                      <select
+                        value={account.shadowbanStatus}
+                        onChange={(event) => {
+                          const shadowbanStatus = event.target.value
+                          updateGameAccount(index, shadowbanStatus === 'shadowbanned'
+                            ? startShadowban(account)
+                            : { shadowbanStatus, shadowbanStartTime: null, shadowbanDate: '' })
+                        }}
+                        className="field mt-3"
+                        aria-label={`Shadowban status for ${account.id || 'account'}`}
+                      >
+                        {shadowbanStatusOptions.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
 
                       <p className={`mt-3 inline-flex rounded-full border px-2.5 py-1 text-[0.68rem] font-black uppercase tracking-[0.18em] ${statusMeta.className}`}>
                         {statusMeta.label}

@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { formatEuropeanDateTime } from '../utils/dates.js'
 import { profileLevel, profileXpTotal } from '../utils/gamification.js'
 import { gameAccountStatusMeta, profileGameAccounts } from '../utils/gameAccounts.js'
+import { useShadowbanClock } from '../utils/useShadowbanClock.js'
 import OnlineDot from './OnlineDot.jsx'
 import ProfileAvatar from './ProfileAvatar.jsx'
 import ProfileDisplayName from './ProfileDisplayName.jsx'
@@ -15,7 +16,8 @@ import { currentStreakReward, profileLoginStreak } from '../utils/streaks.js'
 function ProfileCard({ profile, onlineUserIds }) {
   const navigate = useNavigate()
   const online = isProfileOnline(profile, onlineUserIds)
-  const gameAccounts = profileGameAccounts(profile)
+  const now = useShadowbanClock(profile.game_accounts)
+  const gameAccounts = profileGameAccounts(profile, now)
   const previewAccounts = gameAccounts.slice(0, 5)
   const overflowCount = gameAccounts.length - previewAccounts.length
   const bio = profile.bio?.trim()

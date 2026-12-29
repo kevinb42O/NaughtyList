@@ -18,28 +18,10 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
-import { toast } from 'sonner'
 import { useIntel } from '../context/useIntel.js'
 import { profileGameAccounts } from '../utils/gameAccounts.js'
-
-// ─── Constants ────────────────────────────────────────────────────────────────
-const SHADOWBAN_DURATION = 5 * 24 * 60 * 60 * 1000 // 5 days in ms
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-function getRemainingTime(startTime) {
-  if (!startTime) return 0
-  const elapsed = Date.now() - startTime
-  return Math.max(0, SHADOWBAN_DURATION - elapsed)
-}
-
-function formatCountdown(ms) {
-  if (ms <= 0) return '00D 00:00:00'
-  const days = Math.floor(ms / (1000 * 60 * 60 * 24))
-  const hours = Math.floor((ms % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60))
-  const minutes = Math.floor((ms % (1000 * 60 * 60)) / (1000 * 60))
-  const seconds = Math.floor((ms % (1000 * 60)) / 1000)
-  return `${days}D ${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
-}
+import { formatCountdown, remainingTime, resolveShadowban, SHADOWBAN_DURATION, startShadowban } from '../utils/shadowban.js'
+import { useShadowbanClock } from '../utils/useShadowbanClock.js'
 
 function getAvatarForLevel(level) {
   if (level >= 850) return '/avatars/skull.png'
@@ -47,196 +29,84 @@ function getAvatarForLevel(level) {
   return '/avatars/shield.png'
 }
 
-// ─── CountdownTimer Component ─────────────────────────────────────────────────
-function CountdownTimer({ startTime, size = 'sm' }) {
-  const [timeLeft, setTimeLeft] = useState(() => getRemainingTime(startTime))
-
-  useEffect(() => {
-    const id = setInterval(() => setTimeLeft(getRemainingTime(startTime)), 1000)
-    return () => clearInterval(id)
-  }, [startTime])
-
-  const percent = Math.max(0, (timeLeft / SHADOWBAN_DURATION) * 100)
-  const isExpired = timeLeft <= 0
-
-  if (size === 'lg') {
+function ShadowbanControl({ account, now, onStart, disabled, detail = false }) {
+  const ms = remainingTime(account, now)
+  if (ms > 0) {
     return (
-      <div className="w-full">
-        <div
-          className={`text-center font-mono text-4xl font-black tracking-wider mb-3 ${isExpired ? 'text-gray-500' : 'text-orange-400'}`}
-          style={!isExpired ? { textShadow: '0 0 20px rgba(251, 146, 60, 0.6)' } : {}}
-        >
-          {formatCountdown(timeLeft)}
+      <div className="w-full text-orange-300">
+        <div className={detail ? 'text-center' : 'flex min-h-10 flex-wrap items-center justify-between gap-2'}>
+          <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wide">
+            <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+            Shadowbanned
+          </span>
+          <time
+            className={`block whitespace-nowrap font-mono font-bold tabular-nums ${detail ? 'mt-2 text-3xl' : 'text-sm'}`}
+            dateTime={`PT${Math.ceil(ms / 1000)}S`}
+          >
+            {formatCountdown(ms)}
+          </time>
         </div>
-        <div className="w-full h-2 bg-white/10 rounded-full overflow-hidden">
-          <div
-            className="h-full rounded-full transition-all duration-1000"
-            style={{
-              width: `${percent}%`,
-              background: isExpired
-                ? 'rgba(255,255,255,0.1)'
-                : 'linear-gradient(90deg, #f97316, #ef4444)',
-              boxShadow: isExpired ? 'none' : '0 0 10px rgba(249, 115, 22, 0.6)',
-            }}
-          />
+        <div className="mt-1 h-1 overflow-hidden rounded-full bg-white/10">
+          <div className="h-full bg-orange-400" style={{ width: `${ms / SHADOWBAN_DURATION * 100}%` }} />
         </div>
-        {isExpired && (
-          <p className="text-center text-xs font-black uppercase tracking-widest text-gray-600 mt-2">
-            Ban likely expired
-          </p>
-        )}
       </div>
     )
   }
 
+  const available = account.shadowbanStatus === 'clear'
+  const untimed = account.shadowbanStatus === 'shadowbanned'
   return (
-    <div className="w-full">
-      <p
-        className={`text-center font-mono text-sm font-bold tracking-wider mb-1.5 ${isExpired ? 'text-gray-500' : 'text-orange-400'}`}
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <span className={`inline-flex items-center gap-1.5 font-bold uppercase tracking-wide ${available ? 'text-green-400' : 'text-gray-300'}`}>
+        {available && <ShieldCheck className="h-4 w-4" aria-hidden="true" />}
+        {available ? 'Available' : untimed ? 'Banned' : 'Unknown'}
+      </span>
+      <button
+        type="button"
+        onClick={() => onStart(account)}
+        disabled={disabled}
+        aria-label={`Shadowban ${account.id}`}
+        className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-orange-400/40 bg-orange-400/10 px-3 font-black uppercase tracking-wide text-orange-200 transition-colors hover:bg-orange-400/25 focus-visible:outline-2 focus-visible:outline-orange-300 disabled:opacity-50"
       >
-        {formatCountdown(timeLeft)}
-      </p>
-      <div className="w-full h-1 bg-white/10 rounded-full overflow-hidden">
-        <div
-          className="h-full rounded-full transition-all duration-1000"
-          style={{
-            width: `${percent}%`,
-            background: isExpired ? 'rgba(255,255,255,0.1)' : 'linear-gradient(90deg, #f97316, #ef4444)',
-          }}
-        />
-      </div>
+        <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+        Shadowban
+      </button>
     </div>
   )
 }
 
-// ─── AccountCard Component ─────────────────────────────────────────────────────
-function AccountCard({ account, onClick }) {
-  const isMaxLevel = Number(account.userLevel) >= 1250
-  const isShadowbanned = account.shadowbanStatus === 'shadowbanned'
-  const isClear = account.shadowbanStatus === 'clear'
-  const avatarSrc = getAvatarForLevel(account.userLevel || 1)
-
+function AccountCard({ account, now, onClick, onStart, saving }) {
+  const isMaxLevel = account.userLevel >= 1250
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="group relative w-full text-left rounded-2xl overflow-hidden transition-all duration-300 hover:-translate-y-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30"
-      style={{
-        border: isMaxLevel
-          ? '1px solid rgba(255, 215, 0, 0.7)'
-          : isShadowbanned
-            ? '1px solid rgba(249, 115, 22, 0.25)'
-            : '1px solid rgba(255,255,255,0.06)',
-        boxShadow: isMaxLevel
-          ? '0 0 30px rgba(255, 165, 0, 0.3), 0 8px 32px rgba(0,0,0,0.6)'
-          : '0 4px 20px rgba(0,0,0,0.4)',
-      }}
-    >
-      {/* Max-level glow border animation */}
-      {isMaxLevel && (
-        <div
-          className="pointer-events-none absolute inset-[-3px] rounded-2xl z-[-1]"
-          style={{
-            background: 'linear-gradient(90deg, #ffd700, #ff4500, #ff003c, #ff4500, #ffd700)',
-            backgroundSize: '200% 200%',
-            animation: 'shadowlistGoldSpin 2.5s ease-in-out infinite',
-            filter: 'blur(8px)',
-          }}
+    <article className={`overflow-hidden rounded-2xl border bg-zinc-950 ${isMaxLevel ? 'border-yellow-400/60' : 'border-white/10'}`}>
+      <button
+        type="button"
+        onClick={onClick}
+        className="group relative flex min-h-32 w-full flex-col justify-between gap-4 overflow-hidden p-4 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
+        aria-label={`Open ${account.id}`}
+      >
+        <img
+          src={getAvatarForLevel(account.userLevel)}
+          alt=""
+          loading="lazy"
+          className="absolute inset-0 h-full w-full object-cover opacity-50 transition-opacity group-hover:opacity-65"
         />
-      )}
-
-      {/* Background image */}
-      <div
-        className="absolute inset-0 bg-cover bg-center z-0 transition-transform duration-500 group-hover:scale-105"
-        style={{ backgroundImage: `url(${avatarSrc})` }}
-      />
-
-      {/* Dark overlay */}
-      <div
-        className="absolute inset-0 z-10 transition-all duration-300"
-        style={{
-          background: 'linear-gradient(to bottom, rgba(10,12,16,0.55) 0%, rgba(10,12,16,0.88) 100%)',
-        }}
-      />
-
-      {/* Content */}
-      <div className="relative z-20 p-5 flex flex-col gap-3 min-h-[220px]">
-        {/* Top row: level badge */}
-        <div className="flex justify-end">
-          <span
-            className="text-[0.7rem] font-black uppercase tracking-[0.14em] px-2.5 py-1 rounded-full"
-            style={
-              isMaxLevel
-                ? {
-                    background: 'linear-gradient(135deg, #ffd700, #ff4500)',
-                    color: '#000',
-                    boxShadow: '0 0 12px rgba(255,165,0,0.5)',
-                  }
-                : {
-                    background: 'rgba(0,0,0,0.55)',
-                    border: '1px solid rgba(255,255,255,0.12)',
-                    color: '#fff',
-                  }
-            }
-          >
+        <span className="absolute inset-0 bg-linear-to-t from-zinc-950 via-zinc-950/60 to-transparent" />
+        <span className="relative flex w-full items-center justify-between">
+          <span className={`rounded-md bg-black/75 px-2 py-1 text-xs font-bold tracking-wider ${isMaxLevel ? 'text-yellow-300' : 'text-white'}`}>
             LVL {account.userLevel}
           </span>
-        </div>
-
-        {/* Name & ID */}
-        <div className="flex-1 flex flex-col justify-end gap-1">
-          <p className="font-black text-xl uppercase tracking-wide text-white truncate" style={{ textShadow: '0 2px 8px rgba(0,0,0,0.9)' }}>
-            {account.accountName || account.id}
-          </p>
-          <p className="font-mono text-xs text-white/70 truncate" style={{ textShadow: '0 1px 4px rgba(0,0,0,0.9)' }}>
-            {account.id}
-          </p>
-        </div>
-
-        {/* Status footer */}
-        <div
-          className="pt-3 border-t flex flex-col items-center gap-2"
-          style={{ borderColor: isShadowbanned ? 'rgba(249, 115, 22, 0.35)' : isClear ? 'rgba(34, 197, 94, 0.35)' : 'rgba(255,255,255,0.08)' }}
-        >
-          {isShadowbanned ? (
-            <>
-              <span
-                className="text-[0.68rem] font-black uppercase tracking-[0.18em] px-3 py-1 rounded-full"
-                style={{ background: 'rgba(249,115,22,0.85)', color: '#fff', textShadow: '0 1px 2px rgba(0,0,0,0.5)' }}
-              >
-                ⚠ SHADOWBANNED
-              </span>
-              {account.shadowbanStartTime ? (
-                <div className="w-full" style={{ background: 'rgba(0,0,0,0.6)', borderRadius: 6, padding: '0.4rem 0.6rem', border: '1px solid rgba(249,115,22,0.2)' }}>
-                  <CountdownTimer startTime={account.shadowbanStartTime} size="sm" />
-                </div>
-              ) : null}
-            </>
-          ) : isClear ? (
-            <>
-              <span
-                className="text-[0.68rem] font-black uppercase tracking-[0.18em] px-3 py-1 rounded-full w-full text-center"
-                style={{ background: 'rgba(34,197,94,0.85)', color: '#000', fontWeight: 900 }}
-              >
-                ✓ CLEAR
-              </span>
-              <span className="font-mono text-xs text-white font-bold" style={{ textShadow: '0 1px 4px rgba(0,0,0,0.9)' }}>
-                NO ISSUES DETECTED
-              </span>
-            </>
-          ) : (
-            <span className="text-[0.68rem] font-black uppercase tracking-[0.18em] text-gray-400">
-              Status Unknown
-            </span>
-          )}
-        </div>
+          <ChevronRight className="h-5 w-5 text-white" aria-hidden="true" />
+        </span>
+        <span className="relative block w-full min-w-0">
+          <span className="block truncate text-xl font-black uppercase tracking-wide text-white">{account.accountName || account.id}</span>
+          <span className="block truncate font-mono text-xs text-gray-300">{account.id}</span>
+        </span>
+      </button>
+      <div className="border-t border-white/10 px-4 py-3">
+        <ShadowbanControl account={account} now={now} onStart={onStart} disabled={saving} />
       </div>
-
-      {/* Hover arrow */}
-      <div className="absolute top-4 right-4 z-30 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-        <ChevronRight className="h-4 w-4 text-white/60" />
-      </div>
-    </button>
+    </article>
   )
 }
 
@@ -264,7 +134,7 @@ function AddAccountModal({ onClose, onAdd }) {
       password,
       userLevel: parseInt(userLevel, 10) || 1,
       profilePicture: getAvatarForLevel(parseInt(userLevel, 10) || 1),
-      shadowbanStatus: 'unknown',
+      shadowbanStatus: 'clear',
       shadowbanDate: '',
       shadowbanStartTime: null,
       insuredSlot2: false,
@@ -376,7 +246,7 @@ function AddAccountModal({ onClose, onAdd }) {
 }
 
 // ─── AccountDetailModal Component ─────────────────────────────────────────────
-function AccountDetailModal({ account, onClose, onUpdate, onDelete }) {
+function AccountDetailModal({ account, now, onStart, saving, onClose, onUpdate, onDelete }) {
   const [isEditingLevel, setIsEditingLevel] = useState(false)
   const [editLevelValue, setEditLevelValue] = useState(account.userLevel ?? 1)
   const [isEditingName, setIsEditingName] = useState(false)
@@ -386,8 +256,6 @@ function AccountDetailModal({ account, onClose, onUpdate, onDelete }) {
   const [showPassword, setShowPassword] = useState(false)
   const [copySuccess, setCopySuccess] = useState(false)
   const [emailCopySuccess, setEmailCopySuccess] = useState(false)
-  const [isEditingDate, setIsEditingDate] = useState(false)
-  const [editDateValue, setEditDateValue] = useState('')
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const nameInputRef = useRef(null)
   const passwordInputRef = useRef(null)
@@ -426,44 +294,11 @@ function AccountDetailModal({ account, onClose, onUpdate, onDelete }) {
     setIsEditingPassword(false)
   }
 
-  function handleEditDateClick() {
-    if (account.shadowbanStartTime) {
-      const date = new Date(account.shadowbanStartTime)
-      const offset = date.getTimezoneOffset() * 60000
-      setEditDateValue(new Date(date - offset).toISOString().slice(0, 16))
-    }
-    setIsEditingDate(true)
-  }
-
-  function saveDate() {
-    if (editDateValue) {
-      onUpdate({ ...account, shadowbanStartTime: new Date(editDateValue).getTime() })
-    }
-    setIsEditingDate(false)
-  }
-
-  function toggleShadowban() {
-    const nowBanned = account.shadowbanStatus !== 'shadowbanned'
-    onUpdate({
-      ...account,
-      shadowbanStatus: nowBanned ? 'shadowbanned' : 'clear',
-      ...(nowBanned ? {
-        shadowbanDate: new Date().toISOString().slice(0, 10),
-        shadowbanStartTime: Date.now()
-      } : {})
-    })
-  }
-
   function handleShare() {
     const token = `[shadowlist:${encodeURIComponent(account.id)}:${account.userLevel || 1}:${account.shadowbanStatus}]`
     navigator.clipboard.writeText(token)
-    toast.success('Account copied!', {
-      description: 'Paste it in any chat to share.',
-      duration: 3000,
-    })
   }
 
-  const isShadowbanned = account.shadowbanStatus === 'shadowbanned'
   const avatarSrc = getAvatarForLevel(account.userLevel || 1)
 
   useEffect(() => {
@@ -501,6 +336,7 @@ function AccountDetailModal({ account, onClose, onUpdate, onDelete }) {
                   <span className="text-[0.68rem] font-black uppercase tracking-[0.1em] text-red-400 shrink-0">Sure?</span>
                   <button
                     type="button"
+                    disabled={saving}
                     onClick={() => onDelete(account.id)}
                     className="flex h-7 w-7 items-center justify-center rounded-full bg-red-500/20 text-red-400 hover:bg-red-500 hover:text-white transition"
                   >
@@ -548,7 +384,7 @@ function AccountDetailModal({ account, onClose, onUpdate, onDelete }) {
             </div>
           </div>
 
-          <div className="p-6 space-y-5">
+          <fieldset disabled={saving} className="min-w-0 space-y-5 p-4 sm:p-6">
             {/* ── Name & Level ── */}
             <div className="flex items-center justify-between gap-3 min-w-0">
               {/* Editable account name */}
@@ -734,331 +570,123 @@ function AccountDetailModal({ account, onClose, onUpdate, onDelete }) {
               </div>
             </div>
 
-            {/* ── Shadowban Status ── */}
-            <div
-              className="rounded-[1.4rem] border p-5 text-center"
-              style={{
-                borderColor: isShadowbanned ? 'rgba(249,115,22,0.35)' : 'rgba(34,197,94,0.25)',
-                background: isShadowbanned ? 'rgba(249,115,22,0.04)' : 'rgba(34,197,94,0.04)',
-              }}
-            >
-              {isShadowbanned ? (
-                <>
-                  <ShieldAlert
-                    className="mx-auto mb-3 h-12 w-12 text-orange-400"
-                    style={{ filter: 'drop-shadow(0 0 12px rgba(249, 115, 22, 0.5))', animation: 'shadowlistPulse 2s infinite' }}
-                  />
-                  <h3
-                    className="text-xl font-black uppercase tracking-[0.1em] text-orange-400 mb-4"
-                    style={{ textShadow: '0 0 12px rgba(249,115,22,0.4)' }}
-                  >
-                    Shadowban Active
-                  </h3>
-                  {account.shadowbanStartTime ? (
-                    <CountdownTimer startTime={account.shadowbanStartTime} size="lg" />
-                  ) : null}
-                  <div className="mt-3 flex items-center justify-center gap-2 text-xs text-gray-500">
-                    {isEditingDate ? (
-                      <>
-                        <input
-                          type="datetime-local"
-                          value={editDateValue}
-                          onChange={(e) => setEditDateValue(e.target.value)}
-                          className="field text-xs py-1 px-2"
-                          style={{ width: 'auto' }}
-                          autoFocus
-                        />
-                        <button type="button" onClick={saveDate} className="text-green-400 hover:text-green-300 transition"><Check className="h-4 w-4" /></button>
-                        <button type="button" onClick={() => setIsEditingDate(false)} className="text-gray-500 hover:text-gray-300 transition"><X className="h-4 w-4" /></button>
-                      </>
-                    ) : (
-                      <>
-                        <span>
-                          Banned: {account.shadowbanStartTime
-                            ? new Date(account.shadowbanStartTime).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })
-                            : 'Unknown'}
-                        </span>
-                        <button type="button" onClick={handleEditDateClick} className="hover:text-gray-300 transition"><Edit2 className="h-3 w-3" /></button>
-                      </>
-                    )}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <ShieldCheck
-                    className="mx-auto mb-3 h-12 w-12 text-green-400"
-                    style={{ filter: 'drop-shadow(0 0 12px rgba(34, 197, 94, 0.4))' }}
-                  />
-                  <h3 className="text-xl font-black uppercase tracking-[0.1em] text-green-400" style={{ textShadow: '0 0 12px rgba(34,197,94,0.4)' }}>
-                    Account Clear
-                  </h3>
-                  {account.shadowbanStartTime ? (
-                    <p className="mt-3 text-xs font-bold uppercase tracking-[0.16em] text-gray-500 text-center">
-                      Last banned: {new Date(account.shadowbanStartTime).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
-                    </p>
-                  ) : account.shadowbanDate ? (
-                    <p className="mt-3 text-xs font-bold uppercase tracking-[0.16em] text-gray-500 text-center">
-                      Last banned: {account.shadowbanDate}
-                    </p>
-                  ) : null}
-                </>
-              )}
-
-              <button
-                type="button"
-                onClick={toggleShadowban}
-                className="mt-5 w-full inline-flex min-h-12 items-center justify-center gap-2 rounded-full border text-sm font-black uppercase tracking-[0.18em] transition"
-                style={isShadowbanned
-                  ? { borderColor: 'rgba(34,197,94,0.4)', background: 'rgba(34,197,94,0.1)', color: '#86efac' }
-                  : { borderColor: 'rgba(249,115,22,0.4)', background: 'rgba(249,115,22,0.1)', color: '#fdba74' }
-                }
-              >
-                {isShadowbanned ? (
-                  <><ShieldCheck className="h-4 w-4" /> Mark as Clear</>
-                ) : (
-                  <><ShieldAlert className="h-4 w-4" /> Enable Shadowban</>
-                )}
-              </button>
+            <div className="rounded-2xl border border-white/10 bg-black/30 p-4">
+              <ShadowbanControl account={account} now={now} onStart={onStart} disabled={saving} detail />
             </div>
-          </div>
+          </fieldset>
         </div>
     </div>
   )
 }
 
-// ─── Main Shadowlist View ──────────────────────────────────────────────────────
 function Shadowlist() {
-  const { isAuthenticated, profile, updateProfile, loading } = useIntel()
-  const [gameAccounts, setGameAccounts] = useState(() => [])
-  const [selectedAccount, setSelectedAccount] = useState(null)
+  const { isAuthenticated, profile, loading, error, updateProfile } = useIntel()
+  const [selectedId, setSelectedId] = useState(null)
   const [isAddModalOpen, setIsAddModalOpen] = useState(false)
-  const [saving, setSaving] = useState(false)
+  const [pendingAccounts, setPendingAccounts] = useState(null)
   const [saveError, setSaveError] = useState('')
-  const [filterStatus, setFilterStatus] = useState('all') // 'all' | 'shadowbanned' | 'clear' | 'unknown'
-  const [sortBy, setSortBy] = useState('status') // 'status' | 'level'
+  const saving = pendingAccounts !== null
+  const now = useShadowbanClock(pendingAccounts ?? profile?.game_accounts, true)
+  const accounts = pendingAccounts
+    ? pendingAccounts.map(account => resolveShadowban(account, now))
+    : profileGameAccounts(profile, now)
+  const selectedAccount = accounts.find(account => account.id === selectedId)
+  const available = accounts.filter(account => account.shadowbanStatus === 'clear').length
 
-  // Sync gameAccounts from profile when it loads/changes, and auto-clear expired bans
-  useEffect(() => {
-    if (profile) {
-      const accounts = profileGameAccounts(profile)
-      const now = Date.now()
-      let needsUpdate = false
-
-      const nextAccounts = accounts.map((acc) => {
-        if (acc.shadowbanStatus === 'shadowbanned' && acc.shadowbanStartTime) {
-          if (now - acc.shadowbanStartTime >= SHADOWBAN_DURATION) {
-            needsUpdate = true
-            return { ...acc, shadowbanStatus: 'clear' } // Keep the startTime/date to show history
-          }
-        }
-        return acc
-      })
-
-      if (needsUpdate) {
-        // Optimistically set the state so the UI reflects the cleared accounts immediately
-        setTimeout(() => setGameAccounts(nextAccounts), 0)
-        // Fire-and-forget the update to DB
-        updateProfile({
-          displayName: profile.display_name ?? '',
-          bio: profile.bio ?? '',
-          avatarIcon: profile.avatar_icon ?? 'default',
-          avatarImageUrl: profile.avatar_image_url ?? '',
-          bannerImageUrl: profile.banner_image_url ?? '',
-          gameAccounts: nextAccounts,
-        }).catch(console.error)
-      } else {
-        setTimeout(() => setGameAccounts(accounts), 0)
-      }
-    }
-  }, [profile, updateProfile])
-
-  if (!isAuthenticated && !loading) {
-    return <Navigate to="/auth" replace />
+  if (!isAuthenticated && !loading) return <Navigate to="/auth" replace />
+  if (!profile) {
+    return <p className="py-8 text-center text-gray-300">{error || 'Loading accounts…'}</p>
   }
 
-  async function persistAccounts(nextAccounts) {
+  async function persistAccounts(next) {
+    if (saving) return
     setSaveError('')
-    setSaving(true)
+    setPendingAccounts(next)
     try {
-      await updateProfile({
-        displayName: profile?.display_name ?? '',
-        bio: profile?.bio ?? '',
-        avatarIcon: profile?.avatar_icon ?? 'default',
-        avatarImageUrl: profile?.avatar_image_url ?? '',
-        bannerImageUrl: profile?.banner_image_url ?? '',
-        gameAccounts: nextAccounts,
-      })
+      await updateProfile({ gameAccounts: next }, { accountsOnly: true })
     } catch (err) {
       setSaveError(err.message)
+      setSelectedId(null)
     } finally {
-      setSaving(false)
+      setPendingAccounts(null)
     }
   }
 
   function addAccount(newAccount) {
-    const next = [...gameAccounts, newAccount]
-    setGameAccounts(next)
     setIsAddModalOpen(false)
-    persistAccounts(next)
+    persistAccounts([...accounts, newAccount])
   }
 
   function updateAccount(updatedAccount) {
-    const next = gameAccounts.map((acc) => acc.id === updatedAccount.id ? updatedAccount : acc)
-    setGameAccounts(next)
-    setSelectedAccount(updatedAccount)
-    persistAccounts(next)
+    persistAccounts(accounts.map(account => account.id === updatedAccount.id ? updatedAccount : account))
+  }
+
+  function banAccount(account) {
+    updateAccount(startShadowban(account))
   }
 
   function deleteAccount(accountId) {
-    const next = gameAccounts.filter((acc) => acc.id !== accountId)
-    setGameAccounts(next)
-    setSelectedAccount(null)
-    persistAccounts(next)
+    setSelectedId(null)
+    persistAccounts(accounts.filter(account => account.id !== accountId))
   }
-
-  // Sort & filter
-  const filteredAccounts = gameAccounts
-    .filter((acc) => {
-      if (filterStatus === 'all') return true
-      return acc.shadowbanStatus === filterStatus
-    })
-    .sort((a, b) => {
-      if (sortBy === 'level') return (b.userLevel ?? 1) - (a.userLevel ?? 1)
-      // Sort by status: shadowbanned last (show clear/unknown first), then by level
-      const statusOrder = { unknown: 0, clear: 1, shadowbanned: 2 }
-      const diff = (statusOrder[a.shadowbanStatus] ?? 0) - (statusOrder[b.shadowbanStatus] ?? 0)
-      if (diff !== 0) return diff
-      return (b.userLevel ?? 1) - (a.userLevel ?? 1)
-    })
-
-  const shadowbannedCount = gameAccounts.filter((a) => a.shadowbanStatus === 'shadowbanned').length
-  const clearCount = gameAccounts.filter((a) => a.shadowbanStatus === 'clear').length
 
   return (
     <div className="pb-20">
-      {/* Animations injected globally via a style tag */}
       <style>{`
         @keyframes shadowlistFadeIn { from { opacity: 0; } to { opacity: 1; } }
         @keyframes shadowlistSlideUp { from { opacity: 0; transform: translateY(20px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
-        @keyframes shadowlistPulse { 0%, 100% { filter: drop-shadow(0 0 8px rgba(249, 115, 22, 0.3)); } 50% { filter: drop-shadow(0 0 20px rgba(249, 115, 22, 0.7)); } }
-        @keyframes shadowlistGoldSpin { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
       `}</style>
-
-      {/* Stats row */}
-      {gameAccounts.length > 0 && (
-        <div className="mb-5 grid grid-cols-3 gap-3">
-          <div className="panel rounded-[1.4rem] p-4 text-center">
-            <p className="text-2xl font-black text-white">{gameAccounts.length}</p>
-            <p className="text-[0.62rem] font-black uppercase tracking-[0.18em] text-gray-500 mt-0.5">Total</p>
-          </div>
-          <div className="panel rounded-[1.4rem] p-4 text-center" style={{ borderColor: shadowbannedCount > 0 ? 'rgba(249,115,22,0.2)' : undefined }}>
-            <p className={`text-2xl font-black ${shadowbannedCount > 0 ? 'text-orange-400' : 'text-gray-600'}`}>{shadowbannedCount}</p>
-            <p className="text-[0.62rem] font-black uppercase tracking-[0.18em] text-gray-500 mt-0.5">Banned</p>
-          </div>
-          <div className="panel rounded-[1.4rem] p-4 text-center" style={{ borderColor: clearCount > 0 ? 'rgba(34,197,94,0.2)' : undefined }}>
-            <p className={`text-2xl font-black ${clearCount > 0 ? 'text-green-400' : 'text-gray-600'}`}>{clearCount}</p>
-            <p className="text-[0.62rem] font-black uppercase tracking-[0.18em] text-gray-500 mt-0.5">Clear</p>
-          </div>
-        </div>
-      )}
-
-      {/* Filter & Sort controls + Add button */}
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
-          {(['all', 'shadowbanned', 'clear', 'unknown']).map((status) => (
-            <button
-              key={status}
-              type="button"
-              onClick={() => setFilterStatus(status)}
-              className="inline-flex min-h-9 items-center px-3 rounded-full border text-[0.65rem] font-black uppercase tracking-[0.16em] transition"
-              style={filterStatus === status
-                ? { borderColor: 'rgba(255,255,255,0.25)', background: 'rgba(255,255,255,0.1)', color: '#fff' }
-                : { borderColor: 'rgba(255,255,255,0.08)', background: 'transparent', color: 'rgba(156,163,175,0.8)' }
-              }
-            >
-              {status === 'all' ? 'All' : status === 'shadowbanned' ? '⚠ Banned' : status === 'clear' ? '✓ Clear' : '? Unknown'}
-            </button>
-          ))}
+        <div>
+          <h1 className="text-3xl font-black uppercase tracking-wider text-white">Banlist</h1>
+          {accounts.length > 0 && (
+            <p className="text-sm tracking-wide text-gray-300">{available} / {accounts.length} available</p>
+          )}
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setSortBy(sortBy === 'status' ? 'level' : 'status')}
-            className="inline-flex min-h-9 items-center gap-1.5 px-3 rounded-full border border-white/10 bg-white/5 text-[0.65rem] font-black uppercase tracking-[0.16em] text-gray-400 hover:text-gray-100 transition"
-          >
-            Sort: {sortBy === 'status' ? 'Status' : 'Level'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsAddModalOpen(true)}
-            className="inline-flex min-h-9 items-center gap-2 px-4 rounded-full border border-orange-400/40 bg-orange-400/10 text-[0.68rem] font-black uppercase tracking-[0.16em] text-orange-100 hover:bg-orange-400/20 transition"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add Account
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setIsAddModalOpen(true)}
+          disabled={saving}
+          className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 font-bold uppercase tracking-wide text-white hover:bg-white/10 disabled:opacity-50"
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          Add Account
+        </button>
       </div>
 
-      {/* Save error */}
-      {saveError && (
-        <div className="mb-4 rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm font-bold text-red-200">
-          {saveError}
-        </div>
-      )}
+      {saveError && <p role="alert" className="mb-4 text-red-300">{saveError}</p>}
 
-      {/* Saving indicator */}
-      {saving && (
-        <div className="mb-4 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-[0.68rem] font-black uppercase tracking-[0.18em] text-gray-400">
-          Saving to your account…
-        </div>
-      )}
-
-      {/* Account grid */}
-      {filteredAccounts.length === 0 ? (
-        <div className="panel rounded-[1.8rem] p-12 text-center">
-          <Shield className="mx-auto mb-4 h-16 w-16 text-gray-700" />
-          <h2 className="text-xl font-black uppercase tracking-[0.08em] text-gray-600 mb-2">
-            {gameAccounts.length === 0 ? 'No Accounts Tracked' : 'No Results'}
-          </h2>
-          <p className="text-sm text-gray-600 max-w-xs mx-auto">
-            {gameAccounts.length === 0
-              ? 'Add an Activision account to start monitoring shadowban status.'
-              : 'Try a different filter.'}
-          </p>
-          {gameAccounts.length === 0 && (
-            <button
-              type="button"
-              onClick={() => setIsAddModalOpen(true)}
-              className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-full border border-orange-400/40 bg-orange-400/10 px-5 text-sm font-black uppercase tracking-[0.16em] text-orange-100 hover:bg-orange-400/20 transition"
-            >
-              <Plus className="h-4 w-4" />
-              Add First Account
-            </button>
-          )}
+      {accounts.length === 0 ? (
+        <div className="py-12 text-center text-gray-300">
+          <Shield className="mx-auto mb-4 h-10 w-10" aria-hidden="true" />
+          No accounts tracked
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {filteredAccounts.map((account) => (
+          {accounts.map(account => (
             <AccountCard
               key={account.id}
               account={account}
-              onClick={() => setSelectedAccount(account)}
+              now={now}
+              onClick={() => setSelectedId(account.id)}
+              onStart={banAccount}
+              saving={saving}
             />
           ))}
         </div>
       )}
 
-      {/* Modals */}
       {isAddModalOpen && (
-        <AddAccountModal
-          onClose={() => setIsAddModalOpen(false)}
-          onAdd={addAccount}
-        />
+        <AddAccountModal onClose={() => setIsAddModalOpen(false)} onAdd={addAccount} />
       )}
       {selectedAccount && (
         <AccountDetailModal
+          key={selectedId}
           account={selectedAccount}
-          onClose={() => setSelectedAccount(null)}
+          now={now}
+          onStart={banAccount}
+          saving={saving}
+          onClose={() => setSelectedId(null)}
           onUpdate={updateAccount}
           onDelete={deleteAccount}
         />

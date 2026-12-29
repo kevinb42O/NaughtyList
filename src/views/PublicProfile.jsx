@@ -11,6 +11,7 @@ import { useIntel } from '../context/useIntel.js'
 import { formatEuropeanDateTime } from '../utils/dates.js'
 import { levelProgress, profileLevel, profileXpTotal } from '../utils/gamification.js'
 import { gameAccountStatusMeta, profileGameAccounts } from '../utils/gameAccounts.js'
+import { useShadowbanClock } from '../utils/useShadowbanClock.js'
 import { isProfileOnline } from '../utils/profiles.js'
 import { profileLoginStreak, profileLongestLoginStreak } from '../utils/streaks.js'
 
@@ -20,6 +21,7 @@ function PublicProfile() {
   const [copiedAccountId, setCopiedAccountId] = useState('')
 
   const profile = profiles.find((nextProfile) => nextProfile.id === profileId)
+  const now = useShadowbanClock(profile?.game_accounts)
 
   if (!profileId) {
     return <Navigate to="/profiles" replace />
@@ -49,7 +51,7 @@ function PublicProfile() {
   }
 
   const online = isProfileOnline(profile, onlineUserIds)
-  const gameAccounts = profileGameAccounts(profile)
+  const gameAccounts = profileGameAccounts(profile, now)
   const bio = profile.bio?.trim()
   const viewingOwnProfile = user?.id === profile.id
   const loginStreak = profileLoginStreak(profile)
