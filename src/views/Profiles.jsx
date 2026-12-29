@@ -1,79 +1,89 @@
-import { Search, Settings } from 'lucide-react'
+import { LogIn, Pencil, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import ProfileCard from '../components/ProfileCard.jsx'
+import ProfileCard, { TeamBanner } from '../components/ProfileCard.jsx'
 import { useIntel } from '../context/useIntel.js'
+import { profileGameAccounts } from '../utils/gameAccounts.js'
 import { displayProfileName, isProfileOnline } from '../utils/profiles.js'
+import { useShadowbanClock } from '../utils/useShadowbanClock.js'
+import './Team.css'
+
+function matchesSearch({ profile, name, accounts }, search) {
+  const fields = [name, profile.bio, profile.clan_tag, ...(profile.activision_ids ?? [])]
+  return fields.some(field => field?.toLowerCase().includes(search)) ||
+    accounts.some(account => account.id.toLowerCase().includes(search))
+}
 
 function Profiles() {
-  const { isAuthenticated, profiles, onlineUserIds } = useIntel()
+  const { isAuthenticated, profiles, onlineUserIds, loading, error } = useIntel()
   const [query, setQuery] = useState('')
+  const accounts = useMemo(() => profiles.flatMap(profile => profile.game_accounts ?? []), [profiles])
+  const now = useShadowbanClock(accounts)
+  const members = useMemo(() => profiles.map(profile => ({
+    profile,
+    name: displayProfileName(profile),
+    accounts: profileGameAccounts(profile, now),
+  })).sort((a, b) => a.name.localeCompare(b.name)), [profiles, now])
 
-  const visibleProfiles = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase()
+  const search = query.trim().toLowerCase()
+  const groups = [
+    { title: 'Online', online: true, members: [] },
+    { title: 'Offline', online: false, members: [] },
+  ]
 
-    return [...profiles]
-      .filter((nextProfile) => {
-        if (!normalizedQuery) {
-          return true
-        }
-
-        return (
-          displayProfileName(nextProfile).toLowerCase().includes(normalizedQuery) ||
-          nextProfile.bio?.toLowerCase().includes(normalizedQuery) ||
-          nextProfile.clan_tag?.toLowerCase().includes(normalizedQuery) ||
-          nextProfile.activision_ids?.some((id) => id.toLowerCase().includes(normalizedQuery))
-        )
-      })
-      .sort((first, second) => {
-        return (
-          Number(isProfileOnline(second, onlineUserIds)) - Number(isProfileOnline(first, onlineUserIds)) ||
-          displayProfileName(first).localeCompare(displayProfileName(second))
-        )
-      })
-  }, [onlineUserIds, profiles, query])
+  for (const member of members) {
+    if (search && !matchesSearch(member, search)) continue
+    const group = isProfileOnline(member.profile, onlineUserIds) ? groups[0] : groups[1]
+    group.members.push(member)
+  }
 
   return (
-    <div>
+    <div className="team-page">
+      <TeamBanner>
+        <h1>Team <span className="team-mark" aria-hidden="true" /></h1>
+      </TeamBanner>
 
-      {isAuthenticated ? (
-        <div className="mb-5 flex items-center justify-end">
-          <Link
-            to="/profile"
-            className="inline-flex min-h-10 items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 text-xs font-black uppercase tracking-[0.16em] text-gray-300 hover:border-white/10 hover:text-gray-100"
-          >
-            <Settings className="h-4 w-4" aria-hidden="true" />
-            Edit My Profile
-          </Link>
-        </div>
-      ) : (
-        <div className="mb-5 flex items-center justify-end">
-          <Link
-            to="/auth"
-            className="inline-flex min-h-10 items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 text-xs font-black uppercase tracking-[0.16em] text-gray-400 hover:border-white/10 hover:text-gray-100"
-          >
-            Login to set your profile
-          </Link>
-        </div>
-      )}
-
-      <section className="panel mb-5 rounded-[1.8rem] p-4">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-200" aria-hidden="true" />
+      <div className="team-toolbar">
+        <label className="team-search">
+          <Search size={18} aria-hidden="true" />
           <input
+            type="search"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            className="field min-h-14 pl-12"
-            placeholder="Search name, bio, clan tag, or Activision ID"
+            onChange={event => setQuery(event.target.value)}
+            placeholder="Search team"
+            aria-label="Search by name, bio, clan or Activision ID"
+            title="Search by name, bio, clan or Activision ID"
+            autoComplete="off"
           />
-        </div>
-      </section>
+        </label>
+        {isAuthenticated ? (
+          <Link className="team-action" to="/profile">
+            <Pencil size={16} aria-hidden="true" /> Edit profile
+          </Link>
+        ) : (
+          <Link className="team-action" to="/auth">
+            <LogIn size={17} aria-hidden="true" /> Log in
+          </Link>
+        )}
+      </div>
 
-      <section className="grid gap-4 lg:grid-cols-2">
-        {visibleProfiles.map((nextProfile) => (
-          <ProfileCard key={nextProfile.id} profile={nextProfile} onlineUserIds={onlineUserIds} />
-        ))}
-      </section>
+      {groups.map(group => group.members.length > 0 && (
+        <section key={group.title} className="team-group" data-online={group.online}>
+          <h2 className="team-heading">{group.title} <span>{group.members.length}</span></h2>
+          <div className="team-list">
+            {group.members.map(({ profile, accounts }) => (
+              <ProfileCard key={profile.id} profile={profile} accounts={accounts} online={group.online} search={search} />
+            ))}
+          </div>
+        </section>
+      ))}
+
+      {groups.every(group => !group.members.length) && (
+        <p className="team-empty" role="status">
+          {loading ? 'Loading team…' : error && !profiles.length ? 'Could not load the team. Try reloading the page.'
+            : search ? 'No team members match your search.' : 'No team members yet.'}
+        </p>
+      )}
     </div>
   )
 }
