@@ -17,6 +17,7 @@
   --title-face: 'Barlow Condensed', 'DIN Condensed', sans-serif;
   --label-face: system-ui, sans-serif;
   --ready: #90e7c2;
+  --banned: #ff9487;
   --gold: #f5d298;
   --paper: #f3f5f6;
   --muted: #b6bfc7;
@@ -42,10 +43,33 @@
   letter-spacing: .018em;
 }
 
-.banlist-header p {
-  margin-top: 6px;
-  color: var(--muted);
-  font: 500 13px/1.35 var(--label-face);
+.banlist-group + .banlist-group { margin-top: 34px; }
+.banlist-group[data-group="clear"] { --section: var(--ready); }
+.banlist-group[data-group="shadowbanned"] { --section: var(--banned); }
+
+.banlist-group h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 14px;
+  color: var(--section, var(--muted));
+  font: 600 21px/1.16 var(--title-face);
+  letter-spacing: .045em;
+  text-transform: uppercase;
+}
+
+.banlist-group h2 span {
+  font: 600 13px/1 var(--label-face);
+  font-variant-numeric: tabular-nums;
+}
+
+.banlist-group h2::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  margin-left: 6px;
+  background: currentColor;
+  opacity: .35;
 }
 
 .banlist-add, .operator-ban {
@@ -89,14 +113,20 @@
   --reflection: #8df9d5;
 }
 
-.banlist [data-status="shadowbanned"] { --status: #ffa877; }
-
 .banlist [data-max="true"] {
   --rank: var(--gold);
   --line: linear-gradient(134deg, #fff2c2, #bb9159 18%, #6f502e 43%, #c39453 65%, #fae3aa 80%, #846034);
   --reflection: #ffcf78;
   --edge: 2px;
   --ink: #12100d;
+}
+
+/* Keep the max-level insignia, but reserve the gold frame for unbanned cards. */
+.banlist [data-status="shadowbanned"] {
+  --status: var(--banned);
+  --line: #944941;
+  --edge: 1px;
+  --ink: #1c1012;
 }
 
 .operator-card {
@@ -175,7 +205,7 @@
   pointer-events: none;
 }
 
-[data-status="shadowbanned"] .operator-portrait img { filter: grayscale(.8) brightness(.74); }
+[data-status="shadowbanned"] .operator-portrait img { filter: grayscale(1) brightness(.74); }
 [data-status="unknown"] .operator-portrait img { filter: saturate(.55) brightness(.85); }
 
 .operator-rank, .operator-identity, .operator-open {
@@ -273,7 +303,8 @@
 }
 
 .operator-timer { row-gap: 9px; }
-.operator-timer .operator-status { font-size: 14px; letter-spacing: .025em; }
+.operator-timer .operator-status { gap: 6px; font-size: 15px; letter-spacing: .025em; }
+.operator-timer .operator-status::before { content: none; }
 .operator-timer time {
   font: 600 16px/1.2 var(--title-face);
   font-variant-numeric: tabular-nums;
@@ -323,6 +354,7 @@ body:has(.operator-dialog[open]) { overflow: hidden; }
 }
 .operator-icon:hover { color: white; border-color: #ffffff70; }
 .operator-detail[data-max="true"] { border-color: #ae884e; }
+.operator-detail[data-status="shadowbanned"] { border-color: var(--line); }
 .operator-detail-art { height: clamp(160px, 52vw, 255px); }
 .operator-detail-art::after { background: linear-gradient(0deg, var(--ink), transparent 40%); }
 .operator-detail-art > div { z-index: 1; }
@@ -360,8 +392,10 @@ button.operator-slot:hover { border-color: currentColor; }
 .operator-timer--detail time { text-align: center; width: 100%; font-size: 32px; }
 
 @media (max-width: 639px) {
-  .banlist-header { margin: 0 0 15px; }
+  .banlist-header { margin: 0 0 11px; }
   .banlist-header h1 { font-size: 32px; }
+  .banlist-group h2 { font-size: 18px; margin-bottom: 11px; }
+  .operator-portrait { height: clamp(168px, min(48vw, 21svh), 218px); }
 }
 
 @media (min-width: 640px) {

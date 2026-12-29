@@ -35,11 +35,13 @@ export function resolveShadowban(account, now = Date.now()) {
 
 const statusOrder = { clear: 0, unknown: 1, shadowbanned: 2 }
 
-// Only sort the view. Preserve the stored order for available accounts and ties.
+// Only sort the view. Equal levels and equal expiry times keep their stored order.
 export function orderBanlistAccounts(accounts) {
   return [...accounts].sort((a, b) => {
     const group = statusOrder[a.shadowbanStatus] - statusOrder[b.shadowbanStatus]
-    if (group || a.shadowbanStatus !== 'shadowbanned') return group
+    if (group) return group
+    if (a.shadowbanStatus === 'clear') return (b.userLevel ?? 1) - (a.userLevel ?? 1)
+    if (a.shadowbanStatus !== 'shadowbanned') return 0
 
     // All bans last 120 hours, so the earliest start also expires first.
     const first = shadowbanStart(a) ?? Number.MAX_SAFE_INTEGER

@@ -1,6 +1,9 @@
 import {
+  Ban,
   Check,
   ChevronRight,
+  CircleCheck,
+  CircleHelp,
   Copy,
   Edit2,
   Eye,
@@ -30,6 +33,11 @@ import { useShadowbanClock } from '../utils/useShadowbanClock.js'
 import './Shadowlist.css'
 
 const MAX_LEVEL = 1250
+const accountSections = [
+  { status: 'clear', title: 'Available', icon: CircleCheck },
+  { status: 'unknown', title: 'Unknown', icon: CircleHelp },
+  { status: 'shadowbanned', title: 'Shadowbanned', icon: Ban },
+]
 
 function getPortrait(id, level) {
   // Keep the same portrait on refresh and in the detail view.
@@ -66,7 +74,10 @@ function ShadowbanControl({ account, now, onStart, disabled, detail = false }) {
   if (ms > 0) {
     return (
       <div className={`operator-timer${detail ? ' operator-timer--detail' : ''}`}>
-        <span className="operator-status">Shadowbanned</span>
+        <span className="operator-status">
+          <Ban size={15} aria-hidden="true" />
+          Shadowbanned
+        </span>
         <time dateTime={`PT${Math.ceil(ms / 1000)}S`}>{formatCountdown(ms)}</time>
         <div className="operator-progress">
           <div style={{ transform: `scaleX(${ms / SHADOWBAN_DURATION})` }} />
@@ -603,7 +614,7 @@ function Shadowlist() {
     ? pendingAccounts.map(account => resolveShadowban(account, now))
     : profileGameAccounts(profile, now)
   const selectedAccount = accounts.find(account => account.id === selectedId)
-  const available = accounts.filter(account => account.shadowbanStatus === 'clear').length
+  const orderedAccounts = orderBanlistAccounts(accounts)
 
   if (!isAuthenticated && !loading) return <Navigate to="/auth" replace />
   if (!profile) {
@@ -645,12 +656,7 @@ function Shadowlist() {
   return (
     <div className="banlist pb-20">
       <div className="banlist-header">
-        <div>
-          <h1>Banlist</h1>
-          {accounts.length > 0 && (
-            <p>{available} of {accounts.length} available</p>
-          )}
-        </div>
+        <h1>Banlist</h1>
         <button
           type="button"
           onClick={() => setIsAddModalOpen(true)}
@@ -669,20 +675,31 @@ function Shadowlist() {
           <Shield className="mx-auto mb-4 h-10 w-10" aria-hidden="true" />
           No accounts tracked
         </div>
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {orderBanlistAccounts(accounts).map(account => (
-            <AccountCard
-              key={account.id}
-              account={account}
-              now={now}
-              onClick={() => setSelectedId(account.id)}
-              onStart={banAccount}
-              saving={saving}
-            />
-          ))}
-        </div>
-      )}
+      ) : accountSections.map(({ status, title, icon: Icon }) => {
+        const group = orderedAccounts.filter(account => account.shadowbanStatus === status)
+        if (!group.length) return null
+
+        return (
+          <section key={status} className="banlist-group" data-group={status} aria-labelledby={`banlist-${status}`}>
+            <h2 id={`banlist-${status}`}>
+              <Icon size={19} aria-hidden="true" />
+              {title} <span>{group.length}</span>
+            </h2>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {group.map(account => (
+                <AccountCard
+                  key={account.id}
+                  account={account}
+                  now={now}
+                  onClick={() => setSelectedId(account.id)}
+                  onStart={banAccount}
+                  saving={saving}
+                />
+              ))}
+            </div>
+          </section>
+        )
+      })}
 
       {isAddModalOpen && (
         <AddAccountModal onClose={() => setIsAddModalOpen(false)} onAdd={addAccount} />

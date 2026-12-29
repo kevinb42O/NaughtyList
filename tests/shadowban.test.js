@@ -7,6 +7,27 @@ const start = Date.parse('2026-03-27T23:15:12.345+01:00')
 const expiry = Date.parse('2026-04-02T00:15:12.345+02:00')
 const account = { id: 'Echo#100', userLevel: 42, shadowbanStatus: 'clear' }
 
+test('only available accounts sort by descending level, with stable ties at max level', () => {
+  const accounts = Object.freeze([
+    { ...account, id: 'low' },
+    startShadowban({ id: 'high ban', userLevel: 1250 }, start + 60000),
+    { ...account, id: 'first max', userLevel: 1250 },
+    { ...account, id: 'mid', userLevel: 720 },
+    startShadowban({ id: 'low ban', userLevel: 5 }, start),
+    { ...account, id: 'second max', userLevel: 1250 },
+  ])
+  assert.deepEqual(orderBanlistAccounts(accounts).map(a => a.id), [
+    'first max', 'second max', 'mid', 'low', 'low ban', 'high ban',
+  ])
+})
+
+test('a max-level account returns to the top as soon as its ban expires', () => {
+  const max = startShadowban({ id: 'max', userLevel: 1250 }, start)
+  const order = now => orderBanlistAccounts(normalizeGameAccounts([account, max], now)).map(a => a.id)
+  assert.deepEqual(order(expiry - 1), [account.id, 'max'])
+  assert.deepEqual(order(expiry), ['max', account.id])
+})
+
 test('available accounts come first, then unknown, then bans from shortest to longest remaining', () => {
   const accounts = Object.freeze([
     startShadowban({ id: 'last' }, start + 3600000),
