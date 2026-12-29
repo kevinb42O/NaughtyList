@@ -1,11 +1,38 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { normalizeGameAccounts, profileGameAccounts } from '../src/utils/gameAccounts.js'
-import { formatCountdown, remainingTime, resolveShadowban, startShadowban } from '../src/utils/shadowban.js'
+import { formatCountdown, orderBanlistAccounts, remainingTime, resolveShadowban, startShadowban } from '../src/utils/shadowban.js'
 
 const start = Date.parse('2026-03-27T23:15:12.345+01:00')
 const expiry = Date.parse('2026-04-02T00:15:12.345+02:00')
 const account = { id: 'Echo#100', userLevel: 42, shadowbanStatus: 'clear' }
+
+test('available accounts come first, then unknown, then bans from shortest to longest remaining', () => {
+  const accounts = Object.freeze([
+    startShadowban({ id: 'last' }, start + 3600000),
+    { id: 'unknown', shadowbanStatus: 'unknown' },
+    account,
+    startShadowban({ id: 'soon' }, start),
+    { id: 'other', shadowbanStatus: 'clear' },
+    startShadowban({ id: 'also soon' }, start),
+    startShadowban({ id: 'later' }, start + 1000),
+    { id: 'untimed', shadowbanStatus: 'shadowbanned' },
+  ])
+  assert.deepEqual(orderBanlistAccounts(accounts).map(a => a.id), [
+    account.id, 'other', 'unknown', 'soon', 'also soon', 'later', 'last', 'untimed',
+  ])
+})
+
+test('an expiring account moves to the available group and a fresh ban moves it to the bottom', () => {
+  const first = startShadowban(account, start)
+  const second = startShadowban({ id: 'second' }, start + 60000)
+  const unknown = { id: 'unknown', shadowbanStatus: 'unknown' }
+  const ordered = (item, now) => orderBanlistAccounts(normalizeGameAccounts([second, unknown, item], now))
+    .map(a => a.id)
+  assert.deepEqual(ordered(first, expiry - 1), ['unknown', account.id, 'second'])
+  assert.deepEqual(ordered(first, expiry), [account.id, 'unknown', 'second'])
+  assert.deepEqual(ordered(startShadowban(first, expiry), expiry), ['unknown', 'second', account.id])
+})
 
 test('a single click starts a five-day timer that survives saving and reloading', () => {
   const banned = startShadowban(account, start)

@@ -2,7 +2,6 @@ import {
   Check,
   ChevronRight,
   Copy,
-  Crosshair,
   Edit2,
   Eye,
   EyeOff,
@@ -10,44 +9,67 @@ import {
   Plus,
   Shield,
   ShieldAlert,
-  ShieldCheck,
   Share2,
   Trash2,
   Unlock,
   X,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useIntel } from '../context/useIntel.js'
 import { profileGameAccounts } from '../utils/gameAccounts.js'
-import { formatCountdown, remainingTime, resolveShadowban, SHADOWBAN_DURATION, startShadowban } from '../utils/shadowban.js'
+import {
+  formatCountdown,
+  orderBanlistAccounts,
+  remainingTime,
+  resolveShadowban,
+  SHADOWBAN_DURATION,
+  startShadowban,
+} from '../utils/shadowban.js'
 import { useShadowbanClock } from '../utils/useShadowbanClock.js'
+import './Shadowlist.css'
 
-function getAvatarForLevel(level) {
-  if (level >= 850) return '/avatars/skull.png'
-  if (level >= 250) return '/avatars/soldier.png'
-  return '/avatars/shield.png'
+const MAX_LEVEL = 1250
+
+function getPortrait(id, level) {
+  // Keep the same portrait on refresh and in the detail view.
+  if (level >= MAX_LEVEL) {
+    const seed = Array.from(id).reduce((n, c) => (n * 31 + c.codePointAt(0)) >>> 0, 0)
+    return seed & 32 ? '/operators/aurum.webp' : '/operators/onyx.webp'
+  }
+  if (level >= 850) return '/operators/monsoon.webp'
+  if (level >= 250) return '/operators/blizzard.webp'
+  return '/operators/timber.webp'
+}
+
+function Rank({ level }) {
+  if (level < MAX_LEVEL) {
+    return <span className="operator-rank">LVL <b>{level}</b></span>
+  }
+  return (
+    <span className="operator-rank operator-rank--max">
+      <svg width="32" height="38" viewBox="0 0 32 38" aria-hidden="true">
+        <path fill="#ffe7ad" d="M16 0 31 16 16 10 1 16Z" />
+        <path fill="#c99549" d="M16 0v10L1 16Z" />
+        <path fill="#ffe7ad" d="m1 19 10 4 5 15Z" />
+        <path fill="#b77c33" d="m31 19-10 4-5 15Z" />
+        <path fill="#f3bd69" d="m16 13 6 5-6 7-6-7Z" />
+        <path fill="#fff3cf" d="M16 13v12l-6-7Z" />
+      </svg>
+      <span>Max level<b>{level}</b></span>
+    </span>
+  )
 }
 
 function ShadowbanControl({ account, now, onStart, disabled, detail = false }) {
   const ms = remainingTime(account, now)
   if (ms > 0) {
     return (
-      <div className="w-full text-orange-300">
-        <div className={detail ? 'text-center' : 'flex min-h-10 flex-wrap items-center justify-between gap-2'}>
-          <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wide">
-            <ShieldAlert className="h-4 w-4" aria-hidden="true" />
-            Shadowbanned
-          </span>
-          <time
-            className={`block whitespace-nowrap font-mono font-bold tabular-nums ${detail ? 'mt-2 text-3xl' : 'text-sm'}`}
-            dateTime={`PT${Math.ceil(ms / 1000)}S`}
-          >
-            {formatCountdown(ms)}
-          </time>
-        </div>
-        <div className="mt-1 h-1 overflow-hidden rounded-full bg-white/10">
-          <div className="h-full bg-orange-400" style={{ width: `${ms / SHADOWBAN_DURATION * 100}%` }} />
+      <div className={`operator-timer${detail ? ' operator-timer--detail' : ''}`}>
+        <span className="operator-status">Shadowbanned</span>
+        <time dateTime={`PT${Math.ceil(ms / 1000)}S`}>{formatCountdown(ms)}</time>
+        <div className="operator-progress">
+          <div style={{ transform: `scaleX(${ms / SHADOWBAN_DURATION})` }} />
         </div>
       </div>
     )
@@ -56,9 +78,8 @@ function ShadowbanControl({ account, now, onStart, disabled, detail = false }) {
   const available = account.shadowbanStatus === 'clear'
   const untimed = account.shadowbanStatus === 'shadowbanned'
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <span className={`inline-flex items-center gap-1.5 font-bold uppercase tracking-wide ${available ? 'text-green-400' : 'text-gray-300'}`}>
-        {available && <ShieldCheck className="h-4 w-4" aria-hidden="true" />}
+    <div className="operator-actions">
+      <span className="operator-status">
         {available ? 'Available' : untimed ? 'Banned' : 'Unknown'}
       </span>
       <button
@@ -66,62 +87,91 @@ function ShadowbanControl({ account, now, onStart, disabled, detail = false }) {
         onClick={() => onStart(account)}
         disabled={disabled}
         aria-label={`Shadowban ${account.id}`}
-        className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-orange-400/40 bg-orange-400/10 px-3 font-black uppercase tracking-wide text-orange-200 transition-colors hover:bg-orange-400/25 focus-visible:outline-2 focus-visible:outline-orange-300 disabled:opacity-50"
+        className="operator-ban"
       >
-        <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+        <ShieldAlert size={15} strokeWidth={1.7} aria-hidden="true" />
         Shadowban
       </button>
     </div>
   )
 }
 
+// Only run the edge highlight while a ready account is in view.
+function observeFrame(node) {
+  if (!('IntersectionObserver' in window)) return
+  const observer = new IntersectionObserver(([entry]) => {
+    node.classList.toggle('is-visible', entry.isIntersecting)
+  })
+  observer.observe(node)
+  return () => observer.disconnect()
+}
+
 function AccountCard({ account, now, onClick, onStart, saving }) {
-  const isMaxLevel = account.userLevel >= 1250
+  const { id, userLevel, accountName, shadowbanStatus } = account
+  const name = accountName || id
   return (
-    <article className={`overflow-hidden rounded-2xl border bg-zinc-950 ${isMaxLevel ? 'border-yellow-400/60' : 'border-white/10'}`}>
-      <button
-        type="button"
-        onClick={onClick}
-        className="group relative flex min-h-32 w-full flex-col justify-between gap-4 overflow-hidden p-4 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
-        aria-label={`Open ${account.id}`}
-      >
-        <img
-          src={getAvatarForLevel(account.userLevel)}
-          alt=""
-          loading="lazy"
-          className="absolute inset-0 h-full w-full object-cover opacity-50 transition-opacity group-hover:opacity-65"
-        />
-        <span className="absolute inset-0 bg-linear-to-t from-zinc-950 via-zinc-950/60 to-transparent" />
-        <span className="relative flex w-full items-center justify-between">
-          <span className={`rounded-md bg-black/75 px-2 py-1 text-xs font-bold tracking-wider ${isMaxLevel ? 'text-yellow-300' : 'text-white'}`}>
-            LVL {account.userLevel}
+    <article
+      className="operator-card"
+      data-max={userLevel >= MAX_LEVEL}
+      data-status={shadowbanStatus}
+    >
+      {shadowbanStatus === 'clear' && (
+        <span className="operator-light" ref={observeFrame} aria-hidden="true" />
+      )}
+      <div className="operator-surface">
+        <button type="button" className="operator-portrait" onClick={onClick} aria-label={`Open ${id}`}>
+          <img src={getPortrait(id, userLevel)} loading="lazy" decoding="async" alt="" />
+          <Rank level={userLevel} />
+          <span className="operator-identity">
+            <span className="operator-name" title={name}>{name}</span>
+            <span className="operator-id">{id}</span>
           </span>
-          <ChevronRight className="h-5 w-5 text-white" aria-hidden="true" />
-        </span>
-        <span className="relative block w-full min-w-0">
-          <span className="block truncate text-xl font-black uppercase tracking-wide text-white">{account.accountName || account.id}</span>
-          <span className="block truncate font-mono text-xs text-gray-300">{account.id}</span>
-        </span>
-      </button>
-      <div className="border-t border-white/10 px-4 py-3">
-        <ShadowbanControl account={account} now={now} onStart={onStart} disabled={saving} />
+          <ChevronRight className="operator-open" size={18} strokeWidth={1.65} aria-hidden="true" />
+        </button>
+        <div className="operator-footer">
+          <ShadowbanControl account={account} now={now} onStart={onStart} disabled={saving} />
+        </div>
       </div>
     </article>
   )
 }
 
-// ─── AddAccountModal Component ─────────────────────────────────────────────────
+function AccountDialog({ label, onClose, children }) {
+  const ref = useRef(null)
+  useLayoutEffect(() => {
+    const dialog = ref.current
+    const opener = document.activeElement
+    dialog.showModal()
+    dialog.querySelector('[data-initial-focus]')?.focus()
+    window.dispatchEvent(new Event('modal-open'))
+    return () => {
+      dialog.close()
+      opener?.focus({ preventScroll: true })
+      window.dispatchEvent(new Event('modal-close'))
+    }
+  }, [])
+
+  return (
+    <dialog
+      className="operator-dialog"
+      ref={ref}
+      aria-label={label}
+      onCancel={onClose}
+      onClick={event => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      {children}
+    </dialog>
+  )
+}
+
 function AddAccountModal({ onClose, onAdd }) {
   const [activisionId, setActivisionId] = useState('')
   const [accountName, setAccountName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [userLevel, setUserLevel] = useState(1)
-  const inputRef = useRef(null)
-
-  useEffect(() => {
-    inputRef.current?.focus()
-  }, [])
 
   function handleSubmit(e) {
     e.preventDefault()
@@ -133,7 +183,7 @@ function AddAccountModal({ onClose, onAdd }) {
       email: email.trim(),
       password,
       userLevel: parseInt(userLevel, 10) || 1,
-      profilePicture: getAvatarForLevel(parseInt(userLevel, 10) || 1),
+      profilePicture: getPortrait(id, parseInt(userLevel, 10) || 1),
       shadowbanStatus: 'clear',
       shadowbanDate: '',
       shadowbanStartTime: null,
@@ -142,44 +192,21 @@ function AddAccountModal({ onClose, onAdd }) {
     })
   }
 
-  useEffect(() => {
-    window.dispatchEvent(new Event('modal-open'))
-    return () => window.dispatchEvent(new Event('modal-close'))
-  }, [])
-
   return (
-    <div
-      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-4"
-      style={{ background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(6px)', animation: 'shadowlistFadeIn 0.2s ease' }}
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-md rounded-[1.8rem] border border-white/10 p-6 sm:p-8"
-        style={{
-          background: 'rgba(14, 17, 23, 0.96)',
-          backdropFilter: 'blur(20px)',
-          animation: 'shadowlistSlideUp 0.35s cubic-bezier(0.16, 1, 0.3, 1)',
-          boxShadow: '0 24px 80px rgba(0,0,0,0.8)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between mb-6">
-          <div className="flex items-center gap-3">
-            <Crosshair className="h-5 w-5 text-orange-400" />
-            <h2 className="text-lg font-black uppercase tracking-[0.1em] text-white">Add Account</h2>
-          </div>
-          <button type="button" onClick={onClose} className="flex h-9 w-9 items-center justify-center rounded-full border border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500 hover:text-white transition">
-            <X className="h-4 w-4" />
+    <AccountDialog label="Add account" onClose={onClose}>
+      <div className="operator-form">
+        <div className="mb-5 flex items-center justify-between">
+          <h2 className="operator-name">Add Account</h2>
+          <button type="button" onClick={onClose} className="operator-icon" aria-label="Close form">
+            <X size={18} />
           </button>
         </div>
 
-
-
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
-            <label className="block text-[0.68rem] font-black uppercase tracking-[0.16em] text-gray-500 mb-1.5">Activision ID *</label>
-            <input
-              ref={inputRef}
+            <label className="operator-caption mb-1.5 block" htmlFor="banlist-id">Activision ID *</label>
+            <input id="banlist-id"
+              data-initial-focus
               value={activisionId}
               onChange={(e) => setActivisionId(e.target.value)}
               className="field font-mono"
@@ -189,8 +216,8 @@ function AddAccountModal({ onClose, onAdd }) {
             />
           </div>
           <div>
-            <label className="block text-[0.68rem] font-black uppercase tracking-[0.16em] text-gray-500 mb-1.5">Account Name</label>
-            <input
+            <label className="operator-caption mb-1.5 block" htmlFor="banlist-name">Account Name</label>
+            <input id="banlist-name"
               value={accountName}
               onChange={(e) => setAccountName(e.target.value)}
               className="field"
@@ -198,20 +225,20 @@ function AddAccountModal({ onClose, onAdd }) {
               maxLength={64}
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 min-[375px]:grid-cols-[1fr_5.5rem] gap-3">
             <div>
-              <label className="block text-[0.68rem] font-black uppercase tracking-[0.16em] text-gray-500 mb-1.5">Email</label>
-              <input
+              <label className="operator-caption mb-1.5 block" htmlFor="banlist-email">Email</label>
+              <input id="banlist-email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="field"
-                placeholder="email@example.com"
+                placeholder="name@site.com"
                 type="email"
               />
             </div>
             <div>
-              <label className="block text-[0.68rem] font-black uppercase tracking-[0.16em] text-gray-500 mb-1.5">Level</label>
-              <input
+              <label className="operator-caption mb-1.5 block" htmlFor="banlist-level">Level</label>
+              <input id="banlist-level"
                 value={userLevel}
                 onChange={(e) => setUserLevel(e.target.value)}
                 className="field"
@@ -222,8 +249,8 @@ function AddAccountModal({ onClose, onAdd }) {
             </div>
           </div>
           <div>
-            <label className="block text-[0.68rem] font-black uppercase tracking-[0.16em] text-gray-500 mb-1.5">Password</label>
-            <input
+            <label className="operator-caption mb-1.5 block" htmlFor="banlist-password">Password</label>
+            <input id="banlist-password" type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="field font-mono"
@@ -234,18 +261,25 @@ function AddAccountModal({ onClose, onAdd }) {
           <button
             type="submit"
             disabled={!activisionId.trim()}
-            className="mt-2 w-full inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-orange-400/40 bg-orange-400/10 text-sm font-black uppercase tracking-[0.16em] text-orange-100 transition hover:bg-orange-400/20 disabled:opacity-40"
+            className="banlist-add mt-2 w-full"
           >
             <Plus className="h-4 w-4" />
-            Add to Shadowlist
+            Add Account
           </button>
         </form>
       </div>
-    </div>
+    </AccountDialog>
   )
 }
 
-// ─── AccountDetailModal Component ─────────────────────────────────────────────
+function editKeys(event, save, cancel) {
+  if (event.key === 'Enter') save()
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    cancel()
+  }
+}
+
 function AccountDetailModal({ account, now, onStart, saving, onClose, onUpdate, onDelete }) {
   const [isEditingLevel, setIsEditingLevel] = useState(false)
   const [editLevelValue, setEditLevelValue] = useState(account.userLevel ?? 1)
@@ -299,283 +333,261 @@ function AccountDetailModal({ account, now, onStart, saving, onClose, onUpdate, 
     navigator.clipboard.writeText(token)
   }
 
-  const avatarSrc = getAvatarForLevel(account.userLevel || 1)
-
-  useEffect(() => {
-    window.dispatchEvent(new Event('modal-open'))
-    return () => window.dispatchEvent(new Event('modal-close'))
-  }, [])
+  function saveLevel() {
+    const userLevel = parseInt(editLevelValue, 10) || 1
+    setIsEditingLevel(false)
+    onUpdate({ ...account, userLevel, profilePicture: getPortrait(account.id, userLevel) })
+  }
 
   return (
-    // Overlay: fixed full-screen backdrop, does NOT scroll.
-    // The modal CARD itself scrolls (overflow-y-auto + max-h).
-    // This is the only approach that works on iOS Safari + Android.
-    <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4"
-      style={{ background: 'rgba(0,0,0,0.80)', backdropFilter: 'blur(8px)', animation: 'shadowlistFadeIn 0.2s ease' }}
-      onClick={onClose}
-    >
+    <AccountDialog label={account.accountName || account.id} onClose={onClose}>
       <div
-        className="w-full max-w-lg rounded-[1.8rem] border border-white/10 overflow-y-auto overscroll-contain"
-        style={{
-          background: 'rgba(12, 15, 20, 0.97)',
-          backdropFilter: 'blur(24px)',
-          animation: 'shadowlistSlideUp 0.35s cubic-bezier(0.16, 1, 0.3, 1)',
-          boxShadow: '0 32px 80px rgba(0,0,0,0.9)',
-          maxHeight: '90dvh',
-        }}
-        onClick={(e) => e.stopPropagation()}
+        className="operator-detail"
+        data-max={account.userLevel >= MAX_LEVEL}
+        data-status={account.shadowbanStatus}
       >
-          {/* Hero banner */}
-          <div className="relative h-40 overflow-hidden shrink-0">
-            <img src={avatarSrc} alt="" className="absolute inset-0 w-full h-full object-cover scale-110" />
-            <div className="absolute inset-0" style={{ background: 'linear-gradient(to bottom, rgba(10,12,16,0.3), rgba(10,12,16,0.9))' }} />
-            <div className="absolute top-4 left-4">
-              {showDeleteConfirm ? (
-                <div className="flex items-center gap-2 rounded-full border border-red-500/50 bg-zinc-950/90 p-1 pl-3 shadow-lg shadow-black backdrop-blur-md">
-                  <span className="text-[0.68rem] font-black uppercase tracking-[0.1em] text-red-400 shrink-0">Sure?</span>
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => onDelete(account.id)}
-                    className="flex h-7 w-7 items-center justify-center rounded-full bg-red-500/20 text-red-400 hover:bg-red-500 hover:text-white transition"
-                  >
-                    <Check className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowDeleteConfirm(false)}
-                    className="flex h-7 w-7 items-center justify-center rounded-full bg-white/5 text-gray-400 hover:bg-white/10 hover:text-gray-200 transition"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ) : (
+        <div className="operator-detail-art">
+          <img src={getPortrait(account.id, account.userLevel)} alt="" />
+          <div className="absolute top-4 left-4">
+            {showDeleteConfirm ? (
+              <div className="flex items-center gap-2 rounded-full border border-red-500/50 bg-zinc-950/90 p-1 pl-3 shadow-lg shadow-black backdrop-blur-md">
+                <span className="text-[0.68rem] font-black uppercase tracking-[0.1em] text-red-400 shrink-0">Sure?</span>
                 <button
                   type="button"
-                  onClick={() => setShowDeleteConfirm(true)}
-                  className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-zinc-950/80 text-gray-500 hover:text-red-400 hover:bg-zinc-900 transition"
-                  title="Delete account"
+                  disabled={saving}
+                  aria-label="Confirm account deletion"
+                  onClick={() => onDelete(account.id)}
+                  className="flex h-7 w-7 items-center justify-center rounded-full bg-red-500/20 text-red-400 hover:bg-red-500 hover:text-white transition"
                 >
-                  <Trash2 className="h-4 w-4" />
+                  <Check className="h-3.5 w-3.5" />
                 </button>
-              )}
-            </div>
-
-            <div className="absolute top-4 right-4 flex gap-2">
+                <button
+                  type="button"
+                  aria-label="Keep account"
+                  onClick={() => setShowDeleteConfirm(false)}
+                  className="flex h-7 w-7 items-center justify-center rounded-full bg-white/5 text-gray-400 hover:bg-white/10 hover:text-gray-200 transition"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : (
               <button
                 type="button"
-                onClick={handleShare}
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-zinc-950/80 text-emerald-400 hover:bg-emerald-500 hover:text-white transition"
-                title="Share account"
+                onClick={() => setShowDeleteConfirm(true)}
+                className="operator-icon"
+                title="Delete account"
               >
-                <Share2 className="h-4 w-4" />
+                <Trash2 className="h-4 w-4" />
               </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-red-500/30 bg-zinc-950/80 text-red-400 hover:bg-red-500 hover:text-white transition"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="absolute bottom-4 left-5">
-              <p className="text-[0.68rem] font-black uppercase tracking-[0.18em] text-orange-400/80">Account Briefing</p>
-            </div>
+            )}
           </div>
 
-          <fieldset disabled={saving} className="min-w-0 space-y-5 p-4 sm:p-6">
-            {/* ── Name & Level ── */}
-            <div className="flex items-center justify-between gap-3 min-w-0">
-              {/* Editable account name */}
-              {isEditingName ? (
-                <div className="flex flex-1 items-center gap-2 min-w-0">
+          <div className="absolute top-4 right-4 flex gap-2">
+            <button
+              type="button"
+              onClick={handleShare}
+              className="operator-icon"
+              title="Share account"
+            >
+              <Share2 className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              data-initial-focus
+              aria-label="Close account"
+              className="operator-icon"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        <fieldset disabled={saving} className="min-w-0 space-y-5 px-4 pb-4 sm:px-6 sm:pb-6">
+          {/* ── Name & Level ── */}
+          <div className="flex flex-wrap items-center justify-between gap-3 min-w-0">
+            {/* Editable account name */}
+            {isEditingName ? (
+              <div className="flex flex-1 items-center gap-2 min-w-0">
+                <input
+                  ref={nameInputRef}
+                  value={editNameValue}
+                  onChange={(e) => setEditNameValue(e.target.value)}
+                  onKeyDown={event => editKeys(event, saveName, () => setIsEditingName(false))}
+                  aria-label="Account name"
+                  className="field min-w-0 flex-1 text-lg font-black uppercase"
+                  maxLength={64}
+                />
+                <button
+                  type="button"
+                  aria-label="Save name"
+                  onClick={saveName}
+                  className="shrink-0 flex h-9 w-9 items-center justify-center rounded-full border border-green-400/40 bg-green-400/10 text-green-300 hover:bg-green-400/20 transition"
+                >
+                  <Check className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Cancel name change"
+                  onClick={() => setIsEditingName(false)}
+                  className="shrink-0 flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/5 text-gray-400 hover:text-gray-100 transition"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => { setEditNameValue(account.accountName || account.id); setIsEditingName(true) }}
+                className="group flex min-h-11 min-w-0 flex-auto items-center gap-2 text-left"
+              >
+                <h2 className="operator-name">
+                  {account.accountName || account.id}
+                </h2>
+                <Edit2 className="h-3.5 w-3.5 shrink-0 text-gray-400 group-hover:text-gray-200 transition" />
+              </button>
+            )}
+
+            {/* Editable level */}
+            <div className={isEditingName ? 'hidden' : 'shrink-0 flex items-center gap-2'}>
+              {isEditingLevel ? (
+                <>
                   <input
-                    ref={nameInputRef}
-                    value={editNameValue}
-                    onChange={(e) => setEditNameValue(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') saveName(); if (e.key === 'Escape') setIsEditingName(false) }}
-                    className="field flex-1 text-lg font-black uppercase"
-                    maxLength={64}
+                    type="number"
+                    aria-label="Account level"
+                    value={editLevelValue}
+                    onChange={(e) => setEditLevelValue(e.target.value)}
+                    onKeyDown={event => editKeys(event, saveLevel, () => setIsEditingLevel(false))}
+                    className="field w-20 text-center py-1"
+                    autoFocus
                   />
                   <button
                     type="button"
-                    onClick={saveName}
-                    className="shrink-0 flex h-9 w-9 items-center justify-center rounded-full border border-green-400/40 bg-green-400/10 text-green-300 hover:bg-green-400/20 transition"
+                    aria-label="Save level"
+                    onClick={saveLevel}
+                    className="flex h-9 w-9 items-center justify-center rounded-full border border-green-400/40 bg-green-400/10 text-green-300 hover:bg-green-400/20 transition"
                   >
                     <Check className="h-4 w-4" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => { setEditNameValue(account.accountName || account.id); setIsEditingName(false) }}
-                    className="shrink-0 flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/5 text-gray-400 hover:text-gray-100 transition"
-                  >
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => { setEditLevelValue(account.userLevel); setIsEditingLevel(true) }}
+                  aria-label={`Edit level ${account.userLevel}`}
+                  className="flex min-h-11 items-center gap-2 text-gray-400 hover:text-white"
+                >
+                  <Rank level={account.userLevel} />
+                  <Edit2 className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* ── Account details ── */}
+          <div className="operator-info space-y-3">
+            {/* Activision ID */}
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <span className="operator-caption">Activision ID</span>
+              <span className="ml-auto min-w-0 break-all text-right font-mono text-sm text-gray-100">{account.id}</span>
+            </div>
+
+            {/* Email */}
+            {account.email ? (
+              <div className="flex items-center justify-between gap-3">
+                <span className="operator-caption">Email</span>
+                <div className="flex min-w-0 items-center gap-2 justify-end">
+                  <span className="font-mono text-sm text-gray-300 break-all text-right">{account.email}</span>
+                  <button type="button" onClick={copyEmail} className={`transition shrink-0 ${emailCopySuccess ? 'text-green-400' : 'text-gray-500 hover:text-gray-200'}`}>
+                    {emailCopySuccess ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {/* Password — always visible, add/edit/show/copy */}
+            <div className="flex items-center justify-between gap-3">
+              <span className="operator-caption">Password</span>
+              {isEditingPassword ? (
+                <div className="flex items-center gap-1.5 min-w-0 flex-1 justify-end">
+                  <input
+                    ref={passwordInputRef}
+                    type="text"
+                    value={editPasswordValue}
+                    onChange={(e) => setEditPasswordValue(e.target.value)}
+                    onKeyDown={event => editKeys(event, savePassword, () => setIsEditingPassword(false))}
+                    className="field font-mono text-sm py-1 flex-1 min-w-0"
+                    placeholder="Enter password"
+                  />
+                  <button type="button" onClick={savePassword} className="shrink-0 text-green-400 hover:text-green-300 transition">
+                    <Check className="h-4 w-4" />
+                  </button>
+                  <button type="button" onClick={() => { setEditPasswordValue(account.password || ''); setIsEditingPassword(false) }} className="shrink-0 text-gray-500 hover:text-gray-300 transition">
                     <X className="h-4 w-4" />
+                  </button>
+                </div>
+              ) : account.password ? (
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono text-sm text-gray-200">
+                    {showPassword ? account.password : '••••••••••'}
+                  </span>
+                  <button type="button" onClick={() => setShowPassword(!showPassword)} className="text-gray-500 hover:text-gray-200 transition">
+                    {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                  </button>
+                  <button type="button" onClick={copyPassword} className={`transition ${copySuccess ? 'text-green-400' : 'text-gray-500 hover:text-gray-200'}`}>
+                    {copySuccess ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  </button>
+                  <button type="button" onClick={() => { setEditPasswordValue(account.password || ''); setIsEditingPassword(true) }} className="text-gray-500 hover:text-gray-200 transition">
+                    <Edit2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
               ) : (
                 <button
                   type="button"
-                  onClick={() => { setEditNameValue(account.accountName || account.id); setIsEditingName(true) }}
-                  className="group flex min-w-0 items-center gap-2 text-left"
+                  onClick={() => { setEditPasswordValue(''); setIsEditingPassword(true) }}
+                  className="operator-caption inline-flex items-center gap-1 hover:text-white"
                 >
-                  <h2 className="text-2xl font-black uppercase tracking-[0.04em] text-white leading-tight truncate">
-                    {account.accountName || account.id}
-                  </h2>
-                  <Edit2 className="h-3.5 w-3.5 shrink-0 text-gray-600 group-hover:text-gray-300 transition" />
+                  <Plus className="h-3 w-3" />
+                  Add
                 </button>
               )}
+            </div>
+          </div>
 
-              {/* Editable level */}
-              <div className="shrink-0 flex items-center gap-2">
-                {isEditingLevel ? (
-                  <>
-                    <input
-                      type="number"
-                      value={editLevelValue}
-                      onChange={(e) => setEditLevelValue(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === 'Enter') { setIsEditingLevel(false); const lvl = parseInt(editLevelValue, 10) || 1; onUpdate({ ...account, userLevel: lvl, profilePicture: getAvatarForLevel(lvl) }) } }}
-                      className="field w-20 text-center py-1"
-                      autoFocus
-                    />
-                    <button
-                      type="button"
-                      onClick={() => { setIsEditingLevel(false); const lvl = parseInt(editLevelValue, 10) || 1; onUpdate({ ...account, userLevel: lvl, profilePicture: getAvatarForLevel(lvl) }) }}
-                      className="flex h-9 w-9 items-center justify-center rounded-full border border-green-400/40 bg-green-400/10 text-green-300 hover:bg-green-400/20 transition"
-                    >
-                      <Check className="h-4 w-4" />
-                    </button>
-                  </>
-                ) : (
+          {/* ── Insured Weapon Slots ── */}
+          <div className="operator-info">
+            <p className="operator-caption">Insured weapon slots</p>
+            <div className="flex gap-2">
+              <span className="operator-slot" data-unlocked="true" aria-label="Slot 1 always unlocked">
+                <Unlock size={15} aria-hidden="true" />1
+              </span>
+              {[2, 3].map(slot => {
+                const field = `insuredSlot${slot}`
+                const unlocked = account[field]
+                const Icon = unlocked ? Unlock : Lock
+                return (
                   <button
+                    key={slot}
                     type="button"
-                    onClick={() => setIsEditingLevel(true)}
-                    className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-[0.68rem] font-black uppercase tracking-[0.14em] text-gray-300 hover:text-gray-100 transition"
+                    aria-label={`Unlock slot ${slot}`}
+                    aria-pressed={unlocked}
+                    data-unlocked={unlocked}
+                    className="operator-slot"
+                    onClick={() => onUpdate({ ...account, [field]: !unlocked })}
                   >
-                    LVL {account.userLevel ?? 1}
-                    <Edit2 className="h-3 w-3" />
+                    <Icon size={15} aria-hidden="true" />{slot}
                   </button>
-                )}
-              </div>
+                )
+              })}
             </div>
+          </div>
 
-            {/* ── Account details ── */}
-            <div className="rounded-[1.4rem] border border-white/10 bg-black/30 p-4 space-y-3">
-              {/* Activision ID */}
-              <div className="flex items-center justify-between gap-3">
-                <span className="shrink-0 text-[0.68rem] font-black uppercase tracking-[0.16em] text-gray-500">Activision ID</span>
-                <span className="font-mono text-sm text-gray-100 truncate max-w-[200px]">{account.id}</span>
-              </div>
-
-              {/* Email */}
-              {account.email ? (
-                <div className="flex items-center justify-between gap-3">
-                  <span className="shrink-0 text-[0.68rem] font-black uppercase tracking-[0.16em] text-gray-500">Email</span>
-                  <div className="flex min-w-0 items-center gap-2 justify-end">
-                    <span className="font-mono text-sm text-gray-300 break-all text-right">{account.email}</span>
-                    <button type="button" onClick={copyEmail} className={`transition shrink-0 ${emailCopySuccess ? 'text-green-400' : 'text-gray-500 hover:text-gray-200'}`}>
-                      {emailCopySuccess ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-
-              {/* Password — always visible, add/edit/show/copy */}
-              <div className="flex items-center justify-between gap-3">
-                <span className="shrink-0 text-[0.68rem] font-black uppercase tracking-[0.16em] text-gray-500">Password</span>
-                {isEditingPassword ? (
-                  <div className="flex items-center gap-1.5 min-w-0 flex-1 justify-end">
-                    <input
-                      ref={passwordInputRef}
-                      type="text"
-                      value={editPasswordValue}
-                      onChange={(e) => setEditPasswordValue(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === 'Enter') savePassword(); if (e.key === 'Escape') setIsEditingPassword(false) }}
-                      className="field font-mono text-sm py-1 flex-1 min-w-0"
-                      placeholder="Enter password"
-                    />
-                    <button type="button" onClick={savePassword} className="shrink-0 text-green-400 hover:text-green-300 transition">
-                      <Check className="h-4 w-4" />
-                    </button>
-                    <button type="button" onClick={() => { setEditPasswordValue(account.password || ''); setIsEditingPassword(false) }} className="shrink-0 text-gray-500 hover:text-gray-300 transition">
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-                ) : account.password ? (
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-sm text-gray-200">
-                      {showPassword ? account.password : '••••••••••'}
-                    </span>
-                    <button type="button" onClick={() => setShowPassword(!showPassword)} className="text-gray-500 hover:text-gray-200 transition">
-                      {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                    </button>
-                    <button type="button" onClick={copyPassword} className={`transition ${copySuccess ? 'text-green-400' : 'text-gray-500 hover:text-gray-200'}`}>
-                      {copySuccess ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                    </button>
-                    <button type="button" onClick={() => { setEditPasswordValue(account.password || ''); setIsEditingPassword(true) }} className="text-gray-500 hover:text-gray-200 transition">
-                      <Edit2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => { setEditPasswordValue(''); setIsEditingPassword(true) }}
-                    className="inline-flex items-center gap-1 text-[0.65rem] font-black uppercase tracking-[0.14em] text-gray-600 hover:text-gray-300 transition"
-                  >
-                    <Plus className="h-3 w-3" />
-                    Add
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* ── Insured Weapon Slots ── */}
-            <div className="rounded-[1.4rem] border border-white/10 bg-black/30 p-4">
-              <p className="text-[0.68rem] font-black uppercase tracking-[0.2em] text-gray-500 mb-3 text-center">Insured Weapon Slots</p>
-              <div className="flex gap-3">
-                {/* Slot 1 — always unlocked */}
-                <div
-                  className="flex-1 flex flex-col items-center justify-center gap-2 py-4 rounded-xl border"
-                  style={{ borderColor: 'rgba(34,197,94,0.4)', background: 'rgba(34,197,94,0.05)', color: '#4ade80' }}
-                >
-                  <span className="font-mono text-lg font-black">1</span>
-                  <Unlock className="h-5 w-5" />
-                </div>
-                {/* Slot 2 */}
-                <button
-                  type="button"
-                  onClick={() => onUpdate({ ...account, insuredSlot2: !account.insuredSlot2 })}
-                  className="flex-1 flex flex-col items-center justify-center gap-2 py-4 rounded-xl border transition-all hover:opacity-100"
-                  style={account.insuredSlot2
-                    ? { borderColor: 'rgba(34,197,94,0.4)', background: 'rgba(34,197,94,0.05)', color: '#4ade80' }
-                    : { borderColor: 'rgba(255,255,255,0.08)', background: 'rgba(255,255,255,0.02)', color: 'rgba(156,163,175,0.6)', opacity: 0.7 }
-                  }
-                >
-                  <span className="font-mono text-lg font-black">2</span>
-                  {account.insuredSlot2 ? <Unlock className="h-5 w-5" /> : <Lock className="h-5 w-5" />}
-                </button>
-                {/* Slot 3 */}
-                <button
-                  type="button"
-                  onClick={() => onUpdate({ ...account, insuredSlot3: !account.insuredSlot3 })}
-                  className="flex-1 flex flex-col items-center justify-center gap-2 py-4 rounded-xl border transition-all hover:opacity-100"
-                  style={account.insuredSlot3
-                    ? { borderColor: 'rgba(34,197,94,0.4)', background: 'rgba(34,197,94,0.05)', color: '#4ade80' }
-                    : { borderColor: 'rgba(255,255,255,0.08)', background: 'rgba(255,255,255,0.02)', color: 'rgba(156,163,175,0.6)', opacity: 0.7 }
-                  }
-                >
-                  <span className="font-mono text-lg font-black">3</span>
-                  {account.insuredSlot3 ? <Unlock className="h-5 w-5" /> : <Lock className="h-5 w-5" />}
-                </button>
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-white/10 bg-black/30 p-4">
-              <ShadowbanControl account={account} now={now} onStart={onStart} disabled={saving} detail />
-            </div>
-          </fieldset>
-        </div>
-    </div>
+          <div className="operator-info">
+            <ShadowbanControl account={account} now={now} onStart={onStart} disabled={saving} detail />
+          </div>
+        </fieldset>
+      </div>
+    </AccountDialog>
   )
 }
 
@@ -631,23 +643,19 @@ function Shadowlist() {
   }
 
   return (
-    <div className="pb-20">
-      <style>{`
-        @keyframes shadowlistFadeIn { from { opacity: 0; } to { opacity: 1; } }
-        @keyframes shadowlistSlideUp { from { opacity: 0; transform: translateY(20px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
-      `}</style>
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+    <div className="banlist pb-20">
+      <div className="banlist-header">
         <div>
-          <h1 className="text-3xl font-black uppercase tracking-wider text-white">Banlist</h1>
+          <h1>Banlist</h1>
           {accounts.length > 0 && (
-            <p className="text-sm tracking-wide text-gray-300">{available} / {accounts.length} available</p>
+            <p>{available} of {accounts.length} available</p>
           )}
         </div>
         <button
           type="button"
           onClick={() => setIsAddModalOpen(true)}
           disabled={saving}
-          className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 font-bold uppercase tracking-wide text-white hover:bg-white/10 disabled:opacity-50"
+          className="banlist-add"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
           Add Account
@@ -663,7 +671,7 @@ function Shadowlist() {
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {accounts.map(account => (
+          {orderBanlistAccounts(accounts).map(account => (
             <AccountCard
               key={account.id}
               account={account}

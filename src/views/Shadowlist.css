@@ -1,0 +1,383 @@
+@font-face {
+  font-family: 'Barlow Condensed';
+  src: url('/fonts/barlow-condensed-600-latin.woff2') format('woff2');
+  font-weight: 600;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Barlow Condensed';
+  src: url('/fonts/barlow-condensed-600-latin-ext.woff2') format('woff2');
+  font-weight: 600;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+.banlist {
+  --title-face: 'Barlow Condensed', 'DIN Condensed', sans-serif;
+  --label-face: system-ui, sans-serif;
+  --ready: #90e7c2;
+  --gold: #f5d298;
+  --paper: #f3f5f6;
+  --muted: #b6bfc7;
+  --ink: #0c0f12;
+  color: var(--paper);
+  caret-color: var(--ready);
+}
+
+.banlist ::selection { background: #d7ecdf; color: var(--ink); }
+.banlist button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.banlist button:disabled { opacity: .48; }
+
+.banlist-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 8px 0 22px;
+}
+
+.banlist-header h1 {
+  font: 600 38px/1 var(--title-face);
+  text-transform: uppercase;
+  letter-spacing: .018em;
+}
+
+.banlist-header p {
+  margin-top: 6px;
+  color: var(--muted);
+  font: 500 13px/1.35 var(--label-face);
+}
+
+.banlist-add, .operator-ban {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 13px;
+  color: var(--paper);
+  background: #ffffff0a;
+  border: 1px solid #ffffff26;
+  border-radius: 8px;
+  font: 550 13px/1 var(--label-face);
+  transition: background-color .18s, border-color .18s, color .18s;
+}
+
+.banlist-add:hover { background-color: #ffffff17; }
+.operator-ban { padding: 0 11px; font-size: 12px; }
+
+.operator-ban:is(:focus-visible, :hover) {
+  color: #ffcead;
+  border-color: #c9865c99;
+  background-color: #bd613926;
+}
+
+/* The rotating reflection sits behind the opaque portrait and controls.
+   Clipping it separately keeps the card itself free of scroll overflow. */
+.operator-card, .operator-detail {
+  --line: #393e43;
+  --status: #bac3c9;
+  --rank: #eef1f3;
+  --edge: 1px;
+  --radius: 14px;
+}
+
+.banlist [data-status="clear"] {
+  --status: var(--ready);
+  --edge: 1.5px;
+  --line: linear-gradient(132deg, #6b9b8b, #29463f 33%, #406b60 72%, #508878);
+  --reflection: #8df9d5;
+}
+
+.banlist [data-status="shadowbanned"] { --status: #ffa877; }
+
+.banlist [data-max="true"] {
+  --rank: var(--gold);
+  --line: linear-gradient(134deg, #fff2c2, #bb9159 18%, #6f502e 43%, #c39453 65%, #fae3aa 80%, #846034);
+  --reflection: #ffcf78;
+  --edge: 2px;
+  --ink: #12100d;
+}
+
+.operator-card {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--radius);
+  padding: var(--edge);
+  background: var(--line);
+}
+
+@keyframes operator-reflection { to { transform: rotate(1turn); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .operator-light {
+    position: absolute;
+    inset: 0;
+    overflow: clip;
+    pointer-events: none;
+  }
+  .operator-light::before {
+    content: '';
+    position: absolute;
+    inset: -42%;
+    background: conic-gradient(transparent 67%, var(--reflection) 84%, #ffffef 88%, transparent 91%);
+    animation: operator-reflection 8s linear infinite paused;
+  }
+  .operator-card:nth-child(3n+1) .operator-light::before { animation-delay: -2.35s; }
+  .operator-card:nth-child(3n+2) .operator-light::before { animation-delay: -5.8s; }
+  .operator-light.is-visible::before { animation-play-state: running; }
+  .banlist:has(.operator-dialog[open]) .operator-light::before { animation-play-state: paused; }
+}
+
+.operator-surface {
+  position: relative;
+  overflow: hidden;
+  border-radius: calc(var(--radius) - var(--edge));
+  background-color: var(--ink);
+  height: 100%;
+}
+
+.operator-portrait, .operator-detail-art {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: clamp(174px, 48vw, 218px);
+  align-items: flex-start;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: left;
+  padding: 17px 18px;
+  overflow: hidden;
+  background: var(--ink);
+}
+
+.banlist .operator-portrait:focus-visible { outline-offset: -4px; }
+
+.operator-portrait img, .operator-detail-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 70% 40%;
+}
+
+.operator-portrait::after, .operator-detail-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(0deg, var(--ink), rgb(6 9 11 / .7) 18%, transparent 58%),
+    linear-gradient(92deg, rgb(5 8 10 / .64), transparent 68%),
+    radial-gradient(ellipse 135px 80px at 65px 24px, #05080b99, transparent);
+  pointer-events: none;
+}
+
+[data-status="shadowbanned"] .operator-portrait img { filter: grayscale(.8) brightness(.74); }
+[data-status="unknown"] .operator-portrait img { filter: saturate(.55) brightness(.85); }
+
+.operator-rank, .operator-identity, .operator-open {
+  position: relative;
+  z-index: 1;
+}
+
+.operator-rank {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--rank);
+  font: 650 10px/1 var(--label-face);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+
+.operator-rank b {
+  font: 600 21px/1 var(--title-face);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .025em;
+}
+
+.operator-rank--max { align-items: center; gap: 9px; font-size: 9px; }
+.operator-rank--max b { display: block; margin-top: 1px; font-size: 29px; }
+
+.operator-identity { width: 100%; padding-right: 17px; }
+.operator-name, .operator-id {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.operator-name {
+  font: 600 34px/1.08 var(--title-face);
+  color: var(--rank);
+  text-transform: uppercase;
+  letter-spacing: .02em;
+}
+
+.operator-id {
+  margin-top: 5px;
+  font: 450 12px/1.25 var(--label-face);
+  color: #c7cdd2;
+  letter-spacing: .025em;
+}
+
+.operator-open {
+  position: absolute;
+  right: 15px;
+  bottom: 30px;
+  color: var(--rank);
+}
+
+.operator-footer {
+  display: grid;
+  align-items: center;
+  min-height: 68px;
+  margin: 0 15px;
+  border-top: 1px solid #ffffff1f;
+}
+
+.operator-actions, .operator-timer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 10px 0;
+}
+
+.operator-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--status);
+  font: 600 16px/1.2 var(--title-face);
+  letter-spacing: .045em;
+  text-transform: uppercase;
+}
+
+.operator-status::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 50%;
+}
+
+[data-status="clear"] .operator-status::before {
+  margin-left: 3px;
+  outline: 1px solid #90e7c24d;
+  outline-offset: 3px;
+}
+
+.operator-timer { row-gap: 9px; }
+.operator-timer .operator-status { font-size: 14px; letter-spacing: .025em; }
+.operator-timer time {
+  font: 600 16px/1.2 var(--title-face);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .07em;
+  white-space: nowrap;
+}
+
+.operator-progress { width: 100%; background: #ffffff15; }
+.operator-progress div { height: 2px; transform-origin: left; background: var(--status); }
+
+.operator-dialog {
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: 16px;
+  color: var(--paper);
+  background: transparent;
+}
+
+.operator-dialog[open] { display: grid; place-items: center; }
+.operator-dialog::backdrop { background: rgb(0 0 0 / .78); backdrop-filter: blur(7px); }
+body:has(.operator-dialog[open]) { overflow: hidden; }
+
+.operator-detail, .operator-form {
+  width: min(100%, 32rem);
+  min-width: 0;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--ink);
+  border: 1px solid #393e43;
+  border-radius: 14px;
+  scrollbar-color: #525960 var(--ink);
+}
+.operator-form { max-width: 28rem; padding: 22px; }
+.operator-form .field { font: 400 16px/1.4 var(--label-face); border-radius: 8px; }
+.operator-icon {
+  display: grid;
+  place-items: center;
+  height: 40px;
+  width: 40px;
+  border: 1px solid #ffffff24;
+  border-radius: 50%;
+  color: #d7dce0;
+  background: #090b0ee6;
+}
+.operator-icon:hover { color: white; border-color: #ffffff70; }
+.operator-detail[data-max="true"] { border-color: #ae884e; }
+.operator-detail-art { height: clamp(160px, 52vw, 255px); }
+.operator-detail-art::after { background: linear-gradient(0deg, var(--ink), transparent 40%); }
+.operator-detail-art > div { z-index: 1; }
+.operator-detail .operator-name { font-size: 28px; white-space: normal; overflow-wrap: anywhere; }
+.operator-detail .field { font: 400 16px/1.35 var(--label-face); border-radius: 8px; }
+.operator-info { padding-top: 16px; border-top: 1px solid #ffffff1f; }
+.operator-caption {
+  font: 600 11px/1.3 var(--label-face);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+p.operator-caption { margin-bottom: 12px; }
+.operator-slot {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  font: 600 14px/1 var(--label-face);
+  color: var(--muted);
+  border: 1px solid #ffffff20;
+}
+.operator-slot[data-unlocked="true"] {
+  border-color: #90e7c239;
+  color: var(--ready);
+  background: #90e7c208;
+}
+button.operator-slot:hover { border-color: currentColor; }
+.operator-info .operator-actions { padding: 0; }
+.operator-timer--detail { justify-content: center; }
+.operator-timer--detail time { text-align: center; width: 100%; font-size: 32px; }
+
+@media (max-width: 639px) {
+  .banlist-header { margin: 0 0 15px; }
+  .banlist-header h1 { font-size: 32px; }
+}
+
+@media (min-width: 640px) {
+  .operator-portrait { height: 212px; }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .operator-portrait img { transition: transform .6s cubic-bezier(.16, 1, .3, 1); }
+  .operator-portrait:hover img { transform: scale(1.035); }
+  .operator-open { transition: transform .25s ease-out; }
+  .operator-portrait:hover .operator-open { transform: translateX(3px); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes operator-open {
+    from { opacity: .6; transform: translateY(8px); }
+  }
+  .operator-dialog[open] > div { animation: operator-open .22s cubic-bezier(.16, 1, .3, 1); }
+}
