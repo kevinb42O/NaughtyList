@@ -1,5 +1,31 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: 'Barlow Condensed';
+  src: url('/fonts/barlow-condensed-600-latin.woff2') format('woff2');
+  font-weight: 600;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Barlow Condensed';
+  src: url('/fonts/barlow-condensed-600-latin-ext.woff2') format('woff2');
+  font-weight: 600;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+.banlist, .home-page {
+  --title-face: 'Barlow Condensed', 'DIN Condensed', sans-serif;
+  --label-face: system-ui, sans-serif;
+  --ready: #90e7c2;
+  --banned: #ff9487;
+  --gold: #f5d298;
+  --paper: #f3f5f6;
+  --muted: #b6bfc7;
+  --ink: #0c0f12;
+}
+
 :root {
   --visual-viewport-bottom: 0px;
   --visual-viewport-height: 100dvh;
@@ -213,7 +239,6 @@ button:disabled {
 
   @media (max-width: 640px) {
     .panel,
-    .watchlist-shell,
     .page-masthead {
       -webkit-backdrop-filter: none;
       backdrop-filter: none;
@@ -319,34 +344,6 @@ button:disabled {
     .chat-media-frame {
       max-height: 15rem;
     }
-  }
-
-  .watchlist-shell {
-    position: relative;
-    overflow: hidden;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    background: rgba(20, 20, 25, 0.35);
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.3);
-    backdrop-filter: blur(24px) saturate(180%);
-    -webkit-backdrop-filter: blur(24px) saturate(180%);
-  }
-
-  .watchlist-shell::before,
-  .watchlist-row::before {
-    display: none;
-  }
-
-  .watchlist-shell > *,
-  .watchlist-row > * {
-    position: relative;
-    z-index: 1;
-  }
-
-  .watchlist-row {
-    position: relative;
-    overflow: hidden;
-    border: 1px solid rgba(255, 255, 255, 0.05);
-    background: rgba(255, 255, 255, 0.03);
   }
 
   .page-masthead {

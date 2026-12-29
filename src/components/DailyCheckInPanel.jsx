@@ -1,6 +1,7 @@
-import { BadgeCheck, CalendarCheck, CheckCircle2, ChevronRight, Clock3, Gift, Lock, ShieldCheck, Snowflake, Target, Trophy, X, Zap } from 'lucide-react'
+import { BadgeCheck, CalendarCheck, CheckCircle2, ChevronRight, Clock3, Gift, Lock, ShieldCheck, Snowflake, Target, Trophy, Zap } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import IntelDialog from './IntelDialog.jsx'
 import { useIntel } from '../context/useIntel.js'
 import { checkInRiskState, dailyResetLabel, isCheckInClaimedToday, levelProgress, profileMissionStates, profileStreakFreezes, weeklyCircuitCells } from '../utils/gamification.js'
 import { formatDaysUntilReward, profileLoginStreak, profileLongestLoginStreak, streakFreezeProgress, streakRewardProgress, streakRewards } from '../utils/streaks.js'
@@ -51,173 +52,54 @@ function StatTile({ icon: Icon, label, value, tone = 'text-white' }) {
   )
 }
 
-function DailyOpsSummary({ onOpen, className = '' }) {
+function DailyOpsSummary({ onOpen }) {
   const { isAuthenticated, profile, lastXpAward } = useIntel()
   const [now, setNow] = useState(() => new Date())
-  const loginStreak = profileLoginStreak(profile)
-  const claimedToday = isCheckInClaimedToday(profile)
-  const riskState = checkInRiskState(profile)
-  const resolvedStatus = statusMeta[riskState] ?? statusMeta.ready
-  const StatusIcon = resolvedStatus.Icon
-  const rewardProgress = streakRewardProgress(loginStreak)
-  const level = levelProgress(profile)
+  const claimed = isCheckInClaimedToday(profile)
 
   useEffect(() => {
-    if (!claimedToday) {
-      return undefined
-    }
-
-    const intervalId = window.setInterval(() => {
-      setNow(new Date())
-    }, 1000)
-
-    return () => window.clearInterval(intervalId)
-  }, [claimedToday])
-
-  const resetData = useMemo(() => {
-    const nextReset = new Date(now)
-    nextReset.setUTCHours(24, 0, 0, 0)
-    const remainingMs = Math.max(0, nextReset.getTime() - now.getTime())
-    const hours = Math.floor(remainingMs / 3600000)
-    const minutes = Math.floor((remainingMs % 3600000) / 60000)
-    const seconds = Math.floor((remainingMs % 60000) / 1000)
-    
-    const label = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
-    const totalDayMs = 24 * 60 * 60 * 1000
-    const progressPercent = ((totalDayMs - remainingMs) / totalDayMs) * 100
-
-    return { label, progressPercent }
-  }, [now])
+    if (!claimed) return
+    const id = window.setInterval(() => setNow(new Date()), 60000)
+    return () => window.clearInterval(id)
+  }, [claimed])
 
   if (!isAuthenticated) {
     return (
-      <div className={`rounded-[1.15rem] border border-white/10 bg-black/30 p-3 ${className}`}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="intel-label mb-1">Daily Ops</p>
-            <p className="truncate text-sm font-black uppercase tracking-[0.08em] text-white">Check-in locked</p>
-          </div>
-          <Link
-            to="/auth"
-            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 text-[0.68rem] font-black uppercase tracking-[0.16em] text-gray-100 hover:bg-white/5"
-          >
-            <Lock className="h-4 w-4" aria-hidden="true" />
-            Login
-          </Link>
-        </div>
-      </div>
+      <Link to="/auth" className="ops-summary">
+        <Lock size={16} aria-hidden="true" />
+        Log in for Daily Ops and kill tracking
+        <ChevronRight className="ml-auto" size={16} aria-hidden="true" />
+      </Link>
     )
   }
 
+  const streak = profileLoginStreak(profile)
+  const reward = streakRewardProgress(streak)
+  const { Icon } = statusMeta[checkInRiskState(profile)] ?? statusMeta.ready
+
   return (
-    <div className={`rounded-[1.15rem] border border-white/10 bg-black/30 p-3 ${className}`}>
-      <div className="grid gap-3 lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:items-center">
-        <button
-          type="button"
-          onClick={onOpen}
-          className="group flex min-w-0 items-center gap-3 text-left"
-          aria-label="Open Daily Ops"
-        >
-          <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${claimedToday ? 'border-emerald-400/35 bg-emerald-400/10 text-emerald-100' : 'border-white/10 bg-white/5 text-gray-100'}`}>
-            <StatusIcon className="h-5 w-5" aria-hidden="true" />
-          </span>
-          <span className="min-w-0">
-            <span className="intel-label mb-1 block">Daily Ops</span>
-            <span className="block truncate text-sm font-black uppercase tracking-[0.08em] text-white">
-              {loginStreak}D streak · LV {level.level}
-            </span>
-          </span>
-        </button>
-
-        <div className="min-w-0">
-          <div className="mb-1.5 flex items-center justify-between gap-3 text-[0.58rem] font-black uppercase tracking-[0.14em] text-gray-500">
-            <span className="truncate">{rewardProgress.nextReward ? rewardProgress.nextReward.shortLabel : 'Maxed'}</span>
-            <span>{Math.round(rewardProgress.progressPercent)}%</span>
-          </div>
-          <div className="h-1.5 overflow-hidden rounded-full bg-white/8">
-            <div className="h-full rounded-full bg-white/5" style={{ width: `${rewardProgress.progressPercent}%` }} />
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {lastXpAward?.xp_earned ? (
-            <span className="hidden rounded-full border border-yellow-300/35 bg-yellow-400/10 px-3 py-1 text-[0.62rem] font-black uppercase tracking-[0.14em] text-yellow-100 sm:inline-flex">
-              +{lastXpAward.xp_earned} XP
-            </span>
-          ) : null}
-          {claimedToday ? (
-            <div className="hidden w-[4.5rem] flex-col justify-center sm:flex">
-              <div className="mb-1.5 flex items-center justify-between text-[0.52rem] font-black uppercase tracking-[0.14em] text-gray-500">
-                <span className="tabular-nums">{resetData.label}</span>
-              </div>
-              <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
-                <div className="h-full rounded-full bg-gray-400/80" style={{ width: `${resetData.progressPercent}%` }} />
-              </div>
-            </div>
-          ) : null}
-          <button
-            type="button"
-            onClick={onOpen}
-            className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-full border px-4 text-[0.68rem] font-black uppercase tracking-[0.16em] transition ${claimedToday ? 'border-white/10 bg-white/5 text-gray-300 hover:border-white/10 hover:text-gray-100' : 'daily-ops-claim-ready border-white/10 bg-white/5 text-gray-100 hover:bg-white/5'}`}
-          >
-            <span>{claimedToday ? 'View' : 'Claim'}</span>
-            <ChevronRight className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-    </div>
+    <button type="button" className="ops-summary" data-claimed={claimed} onClick={onOpen} aria-haspopup="dialog">
+      <span className="ops-title"><Icon size={18} aria-hidden="true" />Daily Ops</span>
+      <span className="ops-level">{streak}D streak · Lv {levelProgress(profile).level}</span>
+      <span className="ops-progress">
+        {reward.nextReward?.shortLabel || 'Maxed'}
+        <span className="ops-track"><span style={{ width: `${reward.progressPercent}%` }} /></span>
+        {Math.round(reward.progressPercent)}%
+      </span>
+      {lastXpAward?.xp_earned > 0 && <span className="ops-xp">+{lastXpAward.xp_earned} XP</span>}
+      {claimed && <span className="ops-reset">Resets in {dailyResetLabel(now)}</span>}
+      <span className="ops-action">{claimed ? 'View' : 'Claim'} <ChevronRight size={16} aria-hidden="true" /></span>
+    </button>
   )
 }
 
 function DailyOpsModal({ open, onClose }) {
-  useEffect(() => {
-    if (!open) {
-      return undefined
-    }
-
-    function handleKeyDown(event) {
-      if (event.key === 'Escape') {
-        onClose()
-      }
-    }
-
-    const originalOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    window.addEventListener('keydown', handleKeyDown)
-
-    return () => {
-      document.body.style.overflow = originalOverflow
-      window.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [onClose, open])
-
-  if (!open) {
-    return null
-  }
+  if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/72 px-3 pb-[calc(0.8rem+env(safe-area-inset-bottom))] pt-6 backdrop-blur-md sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-labelledby="daily-ops-modal-title">
-      <button type="button" className="absolute inset-0 cursor-default" onClick={onClose} aria-label="Close Daily Ops" />
-      <div className="panel relative max-h-[88vh] w-full max-w-5xl overflow-y-auto rounded-[1.35rem] p-4 shadow-2xl shadow-black/60 sm:rounded-[1.8rem] sm:p-5">
-        <div className="mb-4 flex items-center justify-between gap-3 border-b border-white/10 pb-3">
-          <div>
-            <p className="intel-label mb-1">Daily Ops</p>
-            <h2 id="daily-ops-modal-title" className="text-xl font-black uppercase tracking-[0.04em] text-white sm:text-2xl">
-              Check-In Command
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/5 text-gray-300 hover:border-white/10 hover:text-gray-100"
-            aria-label="Close Daily Ops"
-          >
-            <X className="h-5 w-5" aria-hidden="true" />
-          </button>
-        </div>
-        <DailyCheckInPanel embedded />
-      </div>
-    </div>
+    <IntelDialog title="Daily Ops" onClose={onClose}>
+      <DailyCheckInPanel embedded compact className="intel-scroll" />
+    </IntelDialog>
   )
 }
 
@@ -291,6 +173,54 @@ function DailyCheckInPanel({ compact = false, embedded = false, className = '' }
             Login
           </Link>
         </div>
+      </section>
+    )
+  }
+
+  if (compact) {
+    return (
+      <section className={className}>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2>{loginStreak} day streak</h2>
+          <span className="text-[var(--muted)]">Best · {longestStreak} days</span>
+        </div>
+        <ol className="ops-week">
+          {weeklyCells.map(cell => (
+            <li key={cell.day} data-today={cell.today} data-complete={cell.complete}>
+              {cell.complete ? <CheckCircle2 size={17} aria-label={`Day ${cell.day} complete`} /> : cell.day}
+            </li>
+          ))}
+        </ol>
+        <button
+          type="button"
+          className="intel-add ops-claim w-full"
+          disabled={claiming || claimedToday}
+          onClick={handleClaim}
+        >
+          <StatusIcon size={17} aria-hidden="true" />
+          {claiming ? 'Claiming…' : claimedToday ? `Claimed · Resets in ${resetLabel}` : 'Claim daily reward'}
+          {result?.xp_earned > 0 && <span>+{result.xp_earned} XP</span>}
+        </button>
+        {result?.compensation_message && <p className="mt-3">{result.compensation_message}</p>}
+        {result?.used_streak_freeze && <p className="mt-3">Freeze used. Streak protected.</p>}
+        {result?.freeze_awarded && <p className="mt-3">Streak freeze earned.</p>}
+        {error && <p role="alert" className="mt-3 text-red-200">{error}</p>}
+
+        <dl className="ops-stats">
+          <div>
+            <dt>Level {level.level} · {level.xpTotal} XP</dt>
+            <dd>{level.neededForNext} XP to level {level.level + 1}</dd>
+          </div>
+          <div>
+            <dt>Streak freezes · {freezes}</dt>
+            <dd>{freezes === 3 ? 'Full' : freezeProgress.label}</dd>
+          </div>
+          <div>
+            <dt>{rewardProgress.nextReward?.unlockLabel || 'All rewards unlocked'}</dt>
+            {rewardProgress.nextReward && <dd>{rewardProgress.label}</dd>}
+          </div>
+        </dl>
+        <Link to="/profile" className="ops-action min-h-11">All missions and rewards <ChevronRight size={16} aria-hidden="true" /></Link>
       </section>
     )
   }
@@ -426,30 +356,28 @@ function DailyCheckInPanel({ compact = false, embedded = false, className = '' }
         </div>
       </div>
 
-      {!compact ? (
-        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
-          {streakRewards.map((reward) => {
-            const unlocked = loginStreak >= reward.days
-            const active = rewardProgress.nextReward?.key === reward.key
+      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
+        {streakRewards.map((reward) => {
+          const unlocked = loginStreak >= reward.days
+          const active = rewardProgress.nextReward?.key === reward.key
 
-            return (
-              <div
-                key={reward.key}
-                className={`rounded-[1.1rem] border p-3 ${unlocked ? reward.tone : active ? 'border-white/10 bg-white/5 text-gray-100' : 'border-white/10 bg-black/20 text-gray-600'}`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <p className={`text-lg font-black ${unlocked || active ? 'text-white' : 'text-gray-500'}`}>{reward.days}D</p>
-                  {unlocked ? <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> : active ? <Target className="h-4 w-4" aria-hidden="true" /> : <Lock className="h-4 w-4" aria-hidden="true" />}
-                </div>
-                <p className="mt-1 text-[0.58rem] font-black uppercase tracking-[0.14em] text-white/90">{reward.shortLabel}</p>
-                <p className="mt-2 text-[0.55rem] font-black uppercase tracking-[0.14em] text-gray-500">
-                  {formatDaysUntilReward(loginStreak, reward)}
-                </p>
+          return (
+            <div
+              key={reward.key}
+              className={`rounded-[1.1rem] border p-3 ${unlocked ? reward.tone : active ? 'border-white/10 bg-white/5 text-gray-100' : 'border-white/10 bg-black/20 text-gray-600'}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className={`text-lg font-black ${unlocked || active ? 'text-white' : 'text-gray-500'}`}>{reward.days}D</p>
+                {unlocked ? <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> : active ? <Target className="h-4 w-4" aria-hidden="true" /> : <Lock className="h-4 w-4" aria-hidden="true" />}
               </div>
-            )
-          })}
-        </div>
-      ) : null}
+              <p className="mt-1 text-[0.58rem] font-black uppercase tracking-[0.14em] text-white/90">{reward.shortLabel}</p>
+              <p className="mt-2 text-[0.55rem] font-black uppercase tracking-[0.14em] text-gray-500">
+                {formatDaysUntilReward(loginStreak, reward)}
+              </p>
+            </div>
+          )
+        })}
+      </div>
 
       <div className="pointer-events-none absolute inset-0 opacity-0" aria-hidden="true" />
     </section>

@@ -202,7 +202,6 @@ function Layout() {
   const bottomNavItems = roleNavItem
     ? [...navItems.slice(0, -1), roleNavItem, navItems[navItems.length - 1]]
     : navItems
-  const isHome = location.pathname === '/'
   const isChat = location.pathname === '/chat' || location.pathname.startsWith('/messages')
 
   function navClass({ isActive }, item) {
@@ -261,8 +260,8 @@ function Layout() {
         className="app-watermark pointer-events-none fixed inset-0 z-0"
       />
       <main className="relative z-[1] mx-auto flex min-h-screen w-full max-w-6xl flex-col px-4 pb-24 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6 lg:px-8">
-        <div className={`${isHome ? 'pointer-events-none absolute inset-x-0 top-0 z-20 px-4 sm:px-6 lg:px-8' : ''} ${isChat ? 'hidden' : ''}`}>
-          <header className={`${isHome ? 'pointer-events-auto mb-0 bg-black/38 shadow-2xl shadow-black/35' : 'mb-5 bg-black/30 shadow-lg shadow-black/20'} flex items-center justify-between gap-3 rounded-2xl border border-white/10 px-3 py-2 backdrop-blur-xl sm:px-4`}>
+        <div className={isChat ? 'hidden' : ''}>
+          <header className="mb-5 flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/30 px-3 py-2 shadow-lg shadow-black/20 backdrop-blur-xl sm:px-4">
             <Link to="/" className="group flex min-w-0 items-center gap-3">
               <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-[1rem] border border-white/10 bg-white/5 shadow-[0_0_22px_rgba(99, 102, 241,0.18)] transition group-hover:border-white/10 group-hover:shadow-[0_0_28px_rgba(99, 102, 241,0.28)]">
                 <img
@@ -271,15 +270,9 @@ function Layout() {
                   className="relative h-10 w-10 object-contain"
                 />
               </div>
-              <div className="relative min-w-0">
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -inset-x-2 -inset-y-1.5 bg-[radial-gradient(circle_at_18%_50%,rgba(99, 102, 241,0.22),transparent_58%),radial-gradient(circle_at_85%_50%,rgba(56,189,248,0.2),transparent_60%)] blur-md"
-                />
-                <p className="relative truncate text-[1rem] font-black uppercase tracking-[0.32em] text-transparent bg-gradient-to-r from-white/10 via-white to-cyan-200 bg-clip-text drop-shadow-[0_0_18px_rgba(99, 102, 241,0.35)] sm:text-[1.18rem]">
-                  21RATS
-                </p>
-              </div>
+              <span className="text-sm font-bold tracking-[0.08em] text-white min-[360px]:text-base min-[360px]:tracking-[0.25em] sm:text-lg">
+                21RATS
+              </span>
             </Link>
 
             <div className="flex min-w-0 items-center justify-end gap-2">
@@ -321,7 +314,7 @@ function Layout() {
                   disabled={dropping || dropStatus === 'sent'}
                   title="Ping everyone — you just dropped in"
                   className={[
-                    'inline-flex min-h-10 items-center justify-center gap-2 rounded-full border px-3 text-[0.62rem] font-black uppercase tracking-[0.16em] transition active:scale-95 disabled:scale-100',
+                    'inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-full border px-3 text-[0.62rem] font-black uppercase tracking-[0.16em] transition active:scale-95 disabled:scale-100',
                     dropStatus === 'sent'
                       ? 'border-green-500/50 bg-green-500/12 text-green-200'
                       : dropStatus === 'error'
@@ -332,7 +325,7 @@ function Layout() {
                   ].join(' ')}
                 >
                   <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">{dropStatus === 'sent' ? 'Pinged!' : dropStatus === 'error' ? 'Failed' : dropping ? 'Sending...' : 'Drop In'}</span>
+                  <span className="hidden whitespace-nowrap sm:inline">{dropStatus === 'sent' ? 'Pinged!' : dropStatus === 'error' ? 'Failed' : dropping ? 'Sending...' : 'Drop In'}</span>
                 </button>
               ) : null}
 
@@ -347,10 +340,11 @@ function Layout() {
               ) : (
                 <Link
                   to="/auth"
-                  className="inline-flex min-h-10 items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 text-[0.62rem] font-black uppercase tracking-[0.16em] text-gray-300 hover:border-white/10 hover:text-gray-100"
+                  aria-label="Login"
+                  className="inline-flex min-h-10 items-center gap-2 max-[380px]:w-10 max-[380px]:shrink-0 rounded-full border border-white/10 bg-white/5 px-3 text-[0.62rem] font-black uppercase tracking-[0.16em] text-gray-300 hover:border-white/10 hover:text-gray-100"
                 >
                   <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
-                  Login
+                  <span className="max-[380px]:hidden">Login</span>
                 </Link>
               )}
             </div>
